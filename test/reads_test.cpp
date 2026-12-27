@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Public typed reads, using independent literal FC03 requests/replies.
+#include "TestCrc.h"
 #include <MotorControlRS/profiles/ess_rs/Reads.h>
 #include <cassert>
 #include <cstring>
@@ -59,11 +60,7 @@ ConfigObservation completedConfig() {
 }
 // Independent CRC fixture generator is used only when testing future/raw codes.
 void seal(uint8_t* bytes, std::size_t size) {
-    uint16_t crc = 0xFFFF;
-    for (std::size_t i = 0; i < size - 2; ++i) {
-        crc ^= bytes[i];
-        for (unsigned b = 0; b < 8; ++b) crc = (crc >> 1) ^ ((crc & 1) ? 0xA001 : 0);
-    }
+    const uint16_t crc = TestCrc::modbus(bytes, size - 2);
     bytes[size - 2] = static_cast<uint8_t>(crc); bytes[size - 1] = static_cast<uint8_t>(crc >> 8);
 }
 void testIdentityAndOwnedProvenance() {

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "TestCrc.h"
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Discovery.h>
 #include <MotorControlRS/profiles/ess_rs/Discovery.h>
 #include <cassert>
@@ -70,7 +71,7 @@ void inventoryAndGuards() {
     }
 }
 void seal(uint8_t* bytes, std::size_t length) {
-    const uint16_t crc = Lc::calcCrc16(bytes, length - 2);
+    const uint16_t crc = TestCrc::modbus(bytes, length - 2);
     bytes[length - 2] = uint8_t(crc); bytes[length - 1] = uint8_t(crc >> 8);
 }
 void probeEvidence() {

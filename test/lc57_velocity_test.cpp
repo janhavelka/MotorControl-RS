@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "TestCrc.h"
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Velocity.h>
 #include <array>
 #include <cassert>
@@ -50,9 +51,7 @@ uint16_t wireWord(const uint8_t* bytes) {
 }
 
 std::vector<uint8_t> seal(std::vector<uint8_t> raw) {
-    const uint16_t crc = LC::calcCrc16(raw.data(), raw.size());
-    raw.push_back(static_cast<uint8_t>(crc));
-    raw.push_back(static_cast<uint8_t>(crc >> 8));
+    TestCrc::appendCrc(raw);
     return raw;
 }
 
@@ -116,7 +115,7 @@ LC::PreparedVelocity next(const LC::VelocityContext& context, const PlanStep& ex
     assert(work.function == expected.function && work.reg == expected.reg);
     assert(wireWord(work.bytes + 2) == expected.reg && wireWord(work.bytes + 4) == expected.quantity);
     assert(work.deadlineUs <= DEADLINE && work.dispatchDeadlineUs <= work.deadlineUs);
-    assert(LC::calcCrc16(work.bytes, work.length) == 0);
+    assert(TestCrc::modbus(work.bytes, work.length) == 0);
     assert(work.urgent == (expected.function == 6 && expected.quantity == 0));
     return work;
 }

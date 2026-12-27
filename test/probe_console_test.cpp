@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "TestCrc.h"
 #include "../examples/probe_cli/ProbeConsole.h"
 #include "../examples/probe_cli/HomeConsoleParser.h"
 #include "../examples/probe_cli/HomeConsoleFormat.h"
@@ -229,7 +230,7 @@ void debugFixtures() {
     assert(console.reportTraffic(tx,Probe::DebugMode::DECODED));
     auto rx=tx; rx.kind=MotorControlRS::TrafficKind::RX; rx.sequence=2; rx.atUs=rx.endUs=200; rx.startUs=150;
     rx.bytes[0]=1; rx.bytes[1]=3; rx.bytes[2]=2; rx.bytes[3]=0x4E; rx.bytes[4]=0xEA; rx.length=7;
-    const auto crc=Ess::calcCrc16(rx.bytes,5); rx.bytes[5]=crc; rx.bytes[6]=crc>>8;
+    const auto crc=TestCrc::modbus(rx.bytes,5); rx.bytes[5]=crc; rx.bytes[6]=crc>>8;
     assert(console.reportTraffic(rx,Probe::DebugMode::DECODED,&tx));
     rx.sequence=3; rx.bytes[6]^=1;
     assert(console.reportTraffic(rx,Probe::DebugMode::DECODED,&tx));
@@ -261,7 +262,7 @@ void testDebugTranslationAndOutputIsolation() {
     fake.contains("\"function_name\":\"read_registers\""); fake.contains("\"register_names\":[\"DRIVER_MODEL\"]");
     auto rx=tx; rx.kind=MotorControlRS::TrafficKind::RX; rx.sequence=2; rx.atUs=rx.endUs=200; rx.startUs=150;
     rx.bytes[0]=1; rx.bytes[1]=3; rx.bytes[2]=2; rx.bytes[3]=0x4E; rx.bytes[4]=0xEA; rx.length=7;
-    const auto crc=Ess::calcCrc16(rx.bytes,5); rx.bytes[5]=crc; rx.bytes[6]=crc>>8;
+    const auto crc=TestCrc::modbus(rx.bytes,5); rx.bytes[5]=crc; rx.bytes[6]=crc>>8;
     assert(console.reportTraffic(rx,Probe::DebugMode::DECODED,&tx)); fake.contains("\"words\":[20202]");
     rx.complete=false; rx.length=3;
     assert(console.reportTraffic(rx,Probe::DebugMode::DECODED,&tx)); fake.contains("\"decoded\":null");
@@ -306,7 +307,7 @@ void testExceptionExampleTrafficLabel() {
         assert(fake.lines.back().find("\"decode_status\":\"OK\"")==std::string::npos);
         auto rx=tx; rx.kind=MotorControlRS::TrafficKind::RX; rx.sequence=++sequence; rx.atUs=rx.endUs=200; rx.startUs=150;
         rx.bytes[0]=2; rx.bytes[1]=0x83; rx.bytes[2]=static_cast<uint8_t>(c.read); rx.length=5;
-        const auto crc=Ess::calcCrc16(rx.bytes,3); rx.bytes[3]=crc; rx.bytes[4]=crc>>8;
+        const auto crc=TestCrc::modbus(rx.bytes,3); rx.bytes[3]=crc; rx.bytes[4]=crc>>8;
         assert(console.reportTraffic(rx,Probe::DebugMode::DECODED,&tx));
         fake.contains((std::string("\"raw_hex\":\"")+c.rx+"\",\"expected_request_hex\":\""+c.tx+"\"").c_str());
         fake.contains((std::string("\"decoded\":null,\"exception_example\":\"")+c.name+"\"}").c_str());
@@ -319,7 +320,7 @@ void testExceptionExampleTrafficLabel() {
     MotorControlRS::TrafficRecord tx; tx.profile=MotorControlRS::DriveProfile::ESS_RS; tx.kind=MotorControlRS::TrafficKind::TX;
     tx.sequence=++sequence; tx.transaction=sequence; tx.atUs=100; tx.complete=true;
     const uint8_t other[] = {2, 3, 0, 0x1C, 0, 2};
-    std::memcpy(tx.bytes,other,sizeof(other)); const auto crc=Ess::calcCrc16(tx.bytes,6); tx.bytes[6]=crc; tx.bytes[7]=crc>>8; tx.length=8;
+    std::memcpy(tx.bytes,other,sizeof(other)); const auto crc=TestCrc::modbus(tx.bytes,6); tx.bytes[6]=crc; tx.bytes[7]=crc>>8; tx.length=8;
     assert(console.reportTraffic(tx,Probe::DebugMode::DECODED)); fake.contains("\"decoded\":null}"); lacksLabel();
     tx.sequence=++sequence; tx.length=static_cast<uint16_t>(Ess::buildReadRegisters(2,0,1,tx.bytes,sizeof(tx.bytes)));
     assert(console.reportTraffic(tx,Probe::DebugMode::DECODED)); fake.contains("\"decode_status\":\"OK\""); lacksLabel();
@@ -916,11 +917,7 @@ void testExperimentReadOptionalHookAndEvidence() {
 }
 
 void sealTypedReply(uint8_t* frame, std::size_t length) {
-    uint16_t crc = 0xFFFF;
-    for (std::size_t i = 0; i < length - 2; ++i) {
-        crc ^= frame[i];
-        for (unsigned b = 0; b < 8; ++b) crc = (crc >> 1) ^ ((crc & 1) ? 0xA001 : 0);
-    }
+    const uint16_t crc = TestCrc::modbus(frame, length - 2);
     frame[length - 2] = static_cast<uint8_t>(crc); frame[length - 1] = static_cast<uint8_t>(crc >> 8);
 }
 Ess::ReadContext typedContext(bool identity, uint32_t operation) {
@@ -2143,7 +2140,7 @@ void homeFixtures() {
         else if (w.function == 6) { std::memcpy(raw, w.bytes, 6); length = 6; }
         else { raw[0] = 1; raw[1] = 3; raw[2] = 4; raw[5] = static_cast<uint8_t>(motion >> 8); raw[6] = static_cast<uint8_t>(motion); length = 7; }
         if (failure == 5 || failure == 9) { raw[1] = failure == 5 ? static_cast<uint8_t>(w.function | 0x80) : 0x90; raw[2] = 3; length = 3; }
-        const uint16_t crc = Ess::calcCrc16(raw, length); raw[length++] = static_cast<uint8_t>(crc); raw[length++] = static_cast<uint8_t>(crc >> 8);
+        const uint16_t crc = TestCrc::modbus(raw, length); raw[length++] = static_cast<uint8_t>(crc); raw[length++] = static_cast<uint8_t>(crc >> 8);
         ActionEvent e; e.transport.target = c.target; e.transport.operationId = c.operationId; e.transport.step = c.step;
         uint64_t now = c.eligibleUs + 20;
         if (failure == 1 || failure == 2 || failure == 3) {

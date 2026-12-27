@@ -274,8 +274,7 @@ void testRetainedTimingDiagnosticsSurviveLaterTransaction() {
     assert(retained.txEndUs && retained.firstRxStartUs > retained.txEndUs);
     assert(retained.txUncertaintyUs && retained.maxRxUncertaintyUs);
     std::vector<uint8_t> other = {2, 3, 2, 0, 61};
-    const uint16_t crc = MotorControlRS::ESS_RS::calcCrc16(other.data(), other.size());
-    other.push_back(static_cast<uint8_t>(crc)); other.push_back(static_cast<uint8_t>(crc >> 8));
+    TestCrc::appendCrc(other);
     const uint32_t second = admit(2, 2); reply(second, 1, other);
     assert(view(second).probe.rawModel == 61 && app->address == 2);
     const auto historical = view(first).probe;
@@ -370,8 +369,7 @@ void testBlockedOutputDoesNotBlockNewerCachedObservation() {
     assert(Serial.input.empty() && app->outputCount == OUTPUT_LINES && app->console.outputPending());
     reply(1, 0);
     std::vector<uint8_t> second = {2, 3, 2, 0, 61};
-    const uint16_t crc = MotorControlRS::ESS_RS::calcCrc16(second.data(), second.size());
-    second.push_back(static_cast<uint8_t>(crc)); second.push_back(static_cast<uint8_t>(crc >> 8));
+    TestCrc::appendCrc(second);
     reply(2, 1, second);
     assert(view(1).probe.outcome == Rtu::Outcome::SUCCESS && view(2).probe.outcome == Rtu::Outcome::SUCCESS);
     assert(hardware.writes == 2 && app->console.outputPending());
@@ -433,7 +431,7 @@ void testCaptureReadUsesOwnerAndPreservesModel() {
     assert(view(operation).captureRead && view(operation).pending);
     std::vector<uint8_t> bytes(37, 0); bytes[0] = 1; bytes[1] = 3; bytes[2] = 32;
     for (unsigned i = 0; i < 16; ++i) { bytes[3 + i * 2] = 0x12; bytes[4 + i * 2] = static_cast<uint8_t>(i); }
-    const uint16_t crc = MotorControlRS::ESS_RS::calcCrc16(bytes.data(), 35);
+    const uint16_t crc = TestCrc::modbus(bytes.data(), 35);
     bytes[35] = static_cast<uint8_t>(crc); bytes[36] = static_cast<uint8_t>(crc >> 8);
     reply(operation, 1, bytes);
     assert(hardware.tx[2] == 1 && hardware.tx[3] == 0x30 && hardware.tx[4] == 0 && hardware.tx[5] == 16);
@@ -507,13 +505,12 @@ void testExperimentReadUsesOwnerAndKeepsEvidence() {
 }
 void testCheckedExceptionKeepsValidModelAndAge() {
     std::vector<uint8_t> exception = {2, 0x83, 2};
-    const uint16_t crc = MotorControlRS::ESS_RS::calcCrc16(exception.data(), exception.size());
-    exception.push_back(static_cast<uint8_t>(crc)); exception.push_back(static_cast<uint8_t>(crc >> 8));
+    TestCrc::appendCrc(exception);
     checkFailedProbeKeepsValidModelAndAge(exception, MotorControlRS::Err::EXCEPTION);
 }
 void testBadCrcKeepsValidModelAndAge() {
     std::vector<uint8_t> corrupt = {2, 3, 2, 0, 0x3C};
-    const uint16_t crc = MotorControlRS::ESS_RS::calcCrc16(corrupt.data(), corrupt.size());
+    const uint16_t crc = TestCrc::modbus(corrupt.data(), corrupt.size());
     corrupt.push_back(static_cast<uint8_t>(crc)); corrupt.push_back(static_cast<uint8_t>((crc >> 8) ^ 1));
     checkFailedProbeKeepsValidModelAndAge(corrupt, MotorControlRS::Err::CRC_ERROR);
 }
@@ -533,8 +530,7 @@ void testDelayedHarvestKeepsSuccessIndependentOfLatestFailure() {
     for (unsigned i = 0; i < 1000 && hardware.writes < 2; ++i) ownerStep();
     assert(hardware.writes == 2);
     std::vector<uint8_t> exception = {2, 0x83, 2};
-    const uint16_t crc = MotorControlRS::ESS_RS::calcCrc16(exception.data(), exception.size());
-    exception.push_back(static_cast<uint8_t>(crc)); exception.push_back(static_cast<uint8_t>(crc >> 8));
+    TestCrc::appendCrc(exception);
     scheduleReply(hardware.time + 2000, exception);
     for (unsigned i = 0; i < 25000 && view(2).pending; ++i) ownerStep();
     assert(view(1).probe.outcome == Rtu::Outcome::SUCCESS);
@@ -553,8 +549,7 @@ void testDelayedHarvestKeepsSuccessIndependentOfLatestFailure() {
 std::vector<uint8_t> registerReply(std::initializer_list<uint16_t> words) {
     std::vector<uint8_t> bytes = {1, 3, static_cast<uint8_t>(words.size() * 2)};
     for (uint16_t word : words) { bytes.push_back(static_cast<uint8_t>(word >> 8)); bytes.push_back(static_cast<uint8_t>(word)); }
-    const uint16_t crc = ESS::calcCrc16(bytes.data(), bytes.size());
-    bytes.push_back(static_cast<uint8_t>(crc)); bytes.push_back(static_cast<uint8_t>(crc >> 8)); return bytes;
+    TestCrc::appendCrc(bytes); return bytes;
 }
 void qualifyActions(uint8_t address = 1) {
     writeResponseConfirmed = true; app->communicationKnown = true;
@@ -784,8 +779,7 @@ void testRepeatedStopPreservesEvidenceAndReservedCapacity() {
         uint32_t next = 777;
         if (failure) {
             std::vector<uint8_t> exception = {1, 0x86, static_cast<uint8_t>(failure == 1 ? 0xE7 : 2)};
-            const auto crc = ESS::calcCrc16(exception.data(), exception.size());
-            exception.push_back(static_cast<uint8_t>(crc)); exception.push_back(static_cast<uint8_t>(crc >> 8));
+            TestCrc::appendCrc(exception);
             actionStep(previous, exception);
         } else {
             actionStep(previous); actionStep(previous, registerReply({0, 0}));
@@ -966,8 +960,7 @@ void testUnknownActionExceptionKeepsReservationAcrossReleaseAndRecovery() {
     fresh(); timerCapture(); qualifyActions();
     command("@1 enable\n"); const uint32_t original = view(0).operationId;
     std::vector<uint8_t> exception = {1, 0x86, 0xE7};
-    const uint16_t crc = ESS::calcCrc16(exception.data(), exception.size());
-    exception.push_back(static_cast<uint8_t>(crc)); exception.push_back(static_cast<uint8_t>(crc >> 8));
+    TestCrc::appendCrc(exception);
     actionStep(original, exception); pump(100);
     const auto failed = *view(original).actionContext;
     assert(failed.outcome == ActionOutcome::REPLY_ERROR && failed.execution == ActionExecution::UNKNOWN);
@@ -1088,7 +1081,7 @@ void testStopKeepsKnownTargetAfterUnrelatedReadAndAction() {
     actionStep(original);
     uint32_t otherRead = 0; assert(probe(app, 2, 2, otherRead) == Probe::Action::OK);
     auto bytes = REPLY; bytes[0] = 2;
-    const uint16_t crc = ESS::calcCrc16(bytes.data(), bytes.size() - 2);
+    const uint16_t crc = TestCrc::modbus(bytes.data(), bytes.size() - 2);
     bytes[5] = static_cast<uint8_t>(crc); bytes[6] = static_cast<uint8_t>(crc >> 8);
     reply(otherRead, 1, bytes);
     assert(app->communicationTarget.address == 2 && axisReserved(*app, 1));
@@ -1867,7 +1860,7 @@ void testBroadcastFixtureRouteAcceptsOnlyListedFrames() {
     using namespace MotorControlRS;
     for (std::size_t i = 0; i < BROADCAST_FRAME_COUNT; ++i) {
         const uint8_t* f = BROADCAST_FRAMES[i];
-        assert(ESS::calcCrc16(f, 6) == static_cast<uint16_t>(f[6] | f[7] << 8));
+        assert(TestCrc::modbus(f, 6) == static_cast<uint16_t>(f[6] | f[7] << 8));
         Rtu::Request r; r.bytes = f; r.length = 8; r.silenceUs = BROADCAST_WINDOW_US;
         Rtu::Expectation e; e.function = 6; e.count = 1;
         e.first = static_cast<uint16_t>(f[2] << 8 | f[3]); e.value = static_cast<uint16_t>(f[4] << 8 | f[5]);

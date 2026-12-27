@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "TestCrc.h"
 #include "../examples/common/RtuRunner.h"
 #include "MotorControlRS/profiles/ess_rs/Codec.h"
 
@@ -630,7 +631,7 @@ void testEchoReadBudget() {
         // A generic FC10 frame carrying 36 words exercises the helper's 256-byte
         // storage contract; this is deliberately not an ESS register operation.
         uint8_t frame[81] = {1, 0x10, 0, 0, 0, 36, 72};
-        const uint16_t crc = Ess::calcCrc16(frame, sizeof(frame) - 2);
+        const uint16_t crc = TestCrc::modbus(frame, sizeof(frame) - 2);
         frame[79] = static_cast<uint8_t>(crc);
         frame[80] = static_cast<uint8_t>(crc >> 8);
         uint8_t tx[128] = {}, rx[64] = {};
@@ -1281,7 +1282,7 @@ Request broadcast(Echo echo = Echo::NONE) {
 void testTransmitOnlyWindow() {
     {
         Rig rig;
-        assert(Ess::calcCrc16(BROADCAST, 6) == (BROADCAST[6] | (BROADCAST[7] << 8)));
+        assert(TestCrc::modbus(BROADCAST, 6) == (BROADCAST[6] | (BROADCAST[7] << 8)));
         Request unicast = request(); unicast.silenceUs = 200000;
         assert(!rig.runner.accepts(unicast)); // A unicast frame keeps its reply.
         Request unread = request(PROBE, sizeof(PROBE), 0); unread.responseTimeoutUs = 0; unread.silenceUs = 200000;

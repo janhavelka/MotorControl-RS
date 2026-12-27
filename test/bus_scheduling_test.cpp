@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "TestCrc.h"
 #include "../examples/common/RtuBusOwner.h"
 #include "../examples/common/EssRtuValidator.h"
 #include "MotorControlRS/profiles/ess_rs/Codec.h"
@@ -14,19 +15,7 @@
 using namespace MotorControlRSExample::Rtu;
 namespace Ess = MotorControlRS::ESS_RS;
 namespace {
-uint16_t checksum(const uint8_t* bytes, std::size_t count) {
-    uint16_t crc = 0xFFFF;
-    for (std::size_t i = 0; i < count; ++i) {
-        crc ^= bytes[i];
-        for (unsigned bit = 0; bit < 8; ++bit)
-            crc = static_cast<uint16_t>((crc >> 1) ^ ((crc & 1) ? 0xA001 : 0));
-    }
-    return crc;
-}
-void appendCrc(std::vector<uint8_t>& bytes) {
-    const uint16_t crc = checksum(bytes.data(), bytes.size());
-    bytes.push_back(static_cast<uint8_t>(crc)); bytes.push_back(static_cast<uint8_t>(crc >> 8));
-}
+using TestCrc::appendCrc;
 std::vector<uint8_t> reply(uint8_t address = 1, uint8_t function = 3) {
     std::vector<uint8_t> bytes = {address, function, 2, 0x12, 0x34}; appendCrc(bytes); return bytes;
 }
@@ -130,25 +119,25 @@ bool syntheticRequest(const Expectation& expected, const Request& wire) {
         expected.function == 4 && expected.first == 1 && expected.count == 1 &&
         wire.bytes[0] == expected.address && wire.bytes[1] == 4 && wire.bytes[2] == 0 &&
         wire.bytes[3] == 1 && wire.bytes[4] == 0 && wire.bytes[5] == 1 &&
-        checksum(wire.bytes, wire.length) == 0;
+        TestCrc::modbus(wire.bytes, wire.length) == 0;
 }
 MotorControlRS::Status syntheticReply(const Expectation& expected, const uint8_t* bytes, std::size_t count) {
     if (count != 7 || bytes[0] != expected.address || bytes[1] != 4 || bytes[2] != 2)
         return MotorControlRS::Status(MotorControlRS::Err::FRAME_ERROR, 0, "synthetic reply");
-    if (checksum(bytes, count)) return MotorControlRS::Status(MotorControlRS::Err::CRC_ERROR, 0, "synthetic CRC");
+    if (TestCrc::modbus(bytes, count)) return MotorControlRS::Status(MotorControlRS::Err::CRC_ERROR, 0, "synthetic CRC");
     return MotorControlRS::Ok();
 }
 bool checkLongRequest(const Expectation& expected, const Request& wire) {
     return wire.bytes && wire.length == 81 && wire.replyLength == 8 && expected.function == 0x10 &&
         expected.first == 0 && expected.count == 36 && wire.bytes[0] == expected.address &&
         wire.bytes[1] == 0x10 && wire.bytes[2] == 0 && wire.bytes[3] == 0 &&
-        wire.bytes[4] == 0 && wire.bytes[5] == 36 && wire.bytes[6] == 72 && checksum(wire.bytes, 81) == 0;
+        wire.bytes[4] == 0 && wire.bytes[5] == 36 && wire.bytes[6] == 72 && TestCrc::modbus(wire.bytes, 81) == 0;
 }
 MotorControlRS::Status checkLongReply(const Expectation& expected, const uint8_t* bytes, std::size_t count) {
     if (count != 8 || bytes[0] != expected.address || bytes[1] != 0x10 ||
         bytes[2] != 0 || bytes[3] != 0 || bytes[4] != 0 || bytes[5] != expected.count)
         return MotorControlRS::Status(MotorControlRS::Err::FRAME_ERROR, 0, "synthetic long reply");
-    if (checksum(bytes, count)) return MotorControlRS::Status(MotorControlRS::Err::CRC_ERROR, 0, "synthetic long CRC");
+    if (TestCrc::modbus(bytes, count)) return MotorControlRS::Status(MotorControlRS::Err::CRC_ERROR, 0, "synthetic long CRC");
     return MotorControlRS::Ok();
 }
 // Test-only control register/value. This is a scheduling shape, not an ESS stop.
@@ -156,13 +145,13 @@ bool checkStopShape(const Expectation& expected, const Request& wire) {
     return wire.bytes && wire.length == 8 && wire.replyLength == 8 && expected.function == 6 &&
         expected.first == 0xFF00 && expected.count == 1 && expected.value == 0 &&
         wire.bytes[0] == expected.address && wire.bytes[1] == 6 && wire.bytes[2] == 0xFF &&
-        wire.bytes[3] == 0 && wire.bytes[4] == 0 && wire.bytes[5] == 0 && checksum(wire.bytes, 8) == 0;
+        wire.bytes[3] == 0 && wire.bytes[4] == 0 && wire.bytes[5] == 0 && TestCrc::modbus(wire.bytes, 8) == 0;
 }
 MotorControlRS::Status checkStopAck(const Expectation& expected, const uint8_t* bytes, std::size_t count) {
     if (count != 8 || bytes[0] != expected.address || bytes[1] != 6 || bytes[2] != 0xFF ||
         bytes[3] != 0 || bytes[4] != 0 || bytes[5] != expected.value)
         return MotorControlRS::Status(MotorControlRS::Err::FRAME_ERROR, 0, "synthetic stop echo");
-    if (checksum(bytes, count)) return MotorControlRS::Status(MotorControlRS::Err::CRC_ERROR, 0, "synthetic stop CRC");
+    if (TestCrc::modbus(bytes, count)) return MotorControlRS::Status(MotorControlRS::Err::CRC_ERROR, 0, "synthetic stop CRC");
     return MotorControlRS::Ok();
 }
 BusRequest request(uint8_t* bytes, std::size_t producer = 0, uint64_t deadline = 100000,
@@ -175,7 +164,7 @@ BusRequest request(uint8_t* bytes, std::size_t producer = 0, uint64_t deadline =
     if (synthetic) {
         const std::vector<uint8_t> prefix = {request.expected.address, 4, 0, 1, 0, 1};
         std::memcpy(bytes, prefix.data(), prefix.size());
-        const uint16_t crc = checksum(bytes, prefix.size()); bytes[6] = static_cast<uint8_t>(crc); bytes[7] = static_cast<uint8_t>(crc >> 8);
+        const uint16_t crc = TestCrc::modbus(bytes, prefix.size()); bytes[6] = static_cast<uint8_t>(crc); bytes[7] = static_cast<uint8_t>(crc >> 8);
         request.wire.length = 8; request.expected.function = 4; request.expected.first = 1;
         request.validator.checkRequest = syntheticRequest; request.validator.checkReply = syntheticReply;
     } else {

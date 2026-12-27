@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // TL57 serial commissioning and save: software only, no fixture.
+#include "TestCrc.h"
 #include "MotorControlRS/profiles/lichuan_tl57_rs485/Actions.h"
 #include "MotorControlRS/profiles/lichuan_tl57_rs485/Communication.h"
 #include "MotorControlRS/profiles/lichuan_tl57_rs485/Persistence.h"
@@ -50,8 +51,7 @@ Tl::SerialChange change(Tl::SerialField field, uint16_t value) {
     return c;
 }
 std::vector<uint8_t> frame(std::vector<uint8_t> bytes) {
-    const auto crc = Tl::calcCrc16(bytes.data(), bytes.size());
-    bytes.push_back(static_cast<uint8_t>(crc)); bytes.push_back(static_cast<uint8_t>(crc >> 8));
+    TestCrc::appendCrc(bytes);
     return bytes;
 }
 std::vector<uint8_t> reply(uint8_t address, uint16_t word) {

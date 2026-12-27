@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "TestCrc.h"
 #include "MotorControlRS/profiles/lichuan_tl57_rs485/Actions.h"
 #include <cassert>
 #include <initializer_list>
@@ -17,8 +18,7 @@ Tl::ReadBinding binding() {
     return b;
 }
 std::vector<uint8_t> frame(std::vector<uint8_t> data) {
-    auto crc = Tl::calcCrc16(data.data(), data.size());
-    data.push_back(static_cast<uint8_t>(crc)); data.push_back(static_cast<uint8_t>(crc >> 8));
+    TestCrc::appendCrc(data);
     return data;
 }
 std::vector<uint8_t> state(uint8_t flags = 0, uint8_t alarm = 0, uint8_t speed = 0, uint8_t position = 0) {

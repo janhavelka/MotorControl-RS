@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Wire events progress independently of capture sampling and runner servicing.
 // Exercises the actual adapter's polling/timer limits against simulated wire events.
+#include "TestCrc.h"
 #include "../examples/common/Esp32S3Uart.h"
 #include <MotorControlRS/profiles/ess_rs/Codec.h>
 #include "fakes/esp32_uart/Hardware.h"
@@ -224,9 +225,7 @@ std::vector<uint8_t> longReply() {
         bytes.push_back(static_cast<uint8_t>(word));
         bytes.push_back(static_cast<uint8_t>(255 - word));
     }
-    const uint16_t crc = Ess::calcCrc16(bytes.data(), bytes.size());
-    bytes.push_back(static_cast<uint8_t>(crc));
-    bytes.push_back(static_cast<uint8_t>(crc >> 8));
+    TestCrc::appendCrc(bytes);
     assert(bytes.size() == 37);
     return bytes;
 }
@@ -275,9 +274,7 @@ void testShortExceptionToLongestRead() {
     assert(test.uart.startCapture());
     test.receive();
     std::vector<uint8_t> exception = {1, 0x83, 2};
-    const uint16_t crc = Ess::calcCrc16(exception.data(), exception.size());
-    exception.push_back(static_cast<uint8_t>(crc));
-    exception.push_back(static_cast<uint8_t>(crc >> 8));
+    TestCrc::appendCrc(exception);
     scheduleReply(hardware.time + 2000, exception);
     advanceHardware(hardware.time + 5000);
     test.finish();

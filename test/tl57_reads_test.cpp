@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "TestCrc.h"
 #include "MotorControlRS/profiles/lichuan_tl57_rs485/Reads.h"
 #include <cassert>
 #include <initializer_list>
@@ -18,7 +19,7 @@ Tl::ReadBinding binding() {
 }
 
 void seal(uint8_t* bytes, std::size_t length) {
-    const uint16_t crc = Tl::calcCrc16(bytes, length - 2);
+    const uint16_t crc = TestCrc::modbus(bytes, length - 2);
     bytes[length - 2] = static_cast<uint8_t>(crc);
     bytes[length - 1] = static_cast<uint8_t>(crc >> 8);
 }

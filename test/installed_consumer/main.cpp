@@ -367,9 +367,7 @@ int main() {
         Tl::PreparedRead work;
         if (!Tl::prepareRead(read, binding, Tl::ReadKind::STATE, 12, 100, 1000) ||
             !Tl::nextRead(read, 100, work) || work.first != 4 || work.count != 7) return 127;
-        uint8_t bytes[] = {1, 3, 14, 0, 0x11, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 0xFC, 0x18, 0, 0, 0, 0};
-        const uint16_t crc = Tl::calcCrc16(bytes, sizeof(bytes) - 2);
-        bytes[17] = static_cast<uint8_t>(crc); bytes[18] = static_cast<uint8_t>(crc >> 8);
+        const uint8_t bytes[] = {1, 3, 14, 0, 0x11, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 0xFC, 0x18, 0, 0, 0x63, 0x48};
         Tl::ReadResponse response;
         response.binding = binding; response.transport = probeEvent; response.responseConfirmed = true;
         response.transport.operationId = 12; response.transport.frame = bytes; response.transport.length = sizeof(bytes);
@@ -480,9 +478,7 @@ int main() {
     if (!nextRead(operation, 400, request) || request.first != 6 || request.count != 7) return 10;
     // One 0x0006/7 reply completes the state read; decode its blocks.
     // This proves the installed consumer has the actual public state API.
-    uint8_t motion[] = {1, 3, 14, 0, 0, 0, 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
-    const uint16_t crc = calcCrc16(motion, sizeof(motion) - 2);
-    motion[17] = static_cast<uint8_t>(crc); motion[18] = static_cast<uint8_t>(crc >> 8);
+    const uint8_t motion[] = {1, 3, 14, 0, 0, 0, 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xBB, 0xD5};
     event = ReadEvent(); event.target = target; event.operationId = 5;
     event.frame = motion; event.length = sizeof(motion); event.qualified = true;
     event.earliestUs = 500; event.latestUs = 520; event.txAccepted = 8;

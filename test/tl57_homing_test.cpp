@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "TestCrc.h"
 #include "MotorControlRS/profiles/lichuan_tl57_rs485/Homing.h"
 #include <algorithm>
 #include <cassert>
@@ -30,8 +31,7 @@ struct Fixture {
     Status prepare() { return Tl::prepareHome(h, cmd, facts, 2, 10, 10000); }
 };
 std::vector<uint8_t> frame(std::vector<uint8_t> bytes) {
-    const auto crc = Tl::calcCrc16(bytes.data(), bytes.size());
-    bytes.push_back(static_cast<uint8_t>(crc)); bytes.push_back(static_cast<uint8_t>(crc >> 8));
+    TestCrc::appendCrc(bytes);
     return bytes;
 }
 std::vector<uint8_t> reply(const std::vector<uint16_t>& words) {

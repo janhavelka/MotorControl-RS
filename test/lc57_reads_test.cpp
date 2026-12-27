@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "TestCrc.h"
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Reads.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Discovery.h>
 #include <cassert>
@@ -31,8 +32,7 @@ LC::ReadContext prepare(LC::ReadKind kind, uint8_t segment = 0, const LC::ReadQu
     return context;
 }
 std::vector<uint8_t> seal(std::vector<uint8_t> frame) {
-    const uint16_t crc = LC::calcCrc16(frame.data(), frame.size());
-    frame.push_back(static_cast<uint8_t>(crc)); frame.push_back(static_cast<uint8_t>(crc >> 8));
+    TestCrc::appendCrc(frame);
     return frame;
 }
 std::vector<uint8_t> reply(std::initializer_list<uint16_t> words) {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Exercise the actual application owner, serial callback and console with SDK fakes.
+#include "TestCrc.h"
 #include "../examples/probe_cli/ProbeApp.cpp"
 #include "fakes/esp32_uart/UsbConsoleFixture.h"
 #include "../examples/probe_cli/ArduinoPlatform.cpp"
@@ -176,8 +177,7 @@ void testStaleIdentityCannotRepopulateSelectedCache() {
     }
     assert(hardware.writes == 1);
     std::vector<uint8_t> bytes = {1, 3, 8, 0x4E, 0xEA, 0, 0x29, 0, 1, 0, 0};
-    const uint16_t crc = ESS::calcCrc16(bytes.data(), bytes.size());
-    bytes.push_back(static_cast<uint8_t>(crc)); bytes.push_back(static_cast<uint8_t>(crc >> 8));
+    TestCrc::appendCrc(bytes);
     scheduleReply(std::max(hardware.writeStarted + 8 * 87 + 1000, hardware.time + 1000), bytes);
     for (unsigned i = 0; i < 25000 && !app->owner.result(record->requestId); ++i) {
         advanceHardware(hardware.time + 10); app->owner.service(uart.sample());
@@ -387,8 +387,7 @@ void testCompleteRepliesAtEverySupportedTuple() {
             std::vector<uint8_t> bytes = {1, 3, static_cast<uint8_t>(capture ? 32 : 2)};
             bytes.resize(capture ? 35 : 5, 0);
             if (!capture) bytes[4] = 60;
-            const uint16_t crc = ESS::calcCrc16(bytes.data(), bytes.size());
-            bytes.push_back(static_cast<uint8_t>(crc)); bytes.push_back(static_cast<uint8_t>(crc >> 8));
+            TestCrc::appendCrc(bytes);
             scheduleReply(std::max(hardware.writeStarted + 8 * character + state.timing.replyGapUs + 500,
                 hardware.time + state.timing.replyGapUs + 500), bytes, character);
             for (unsigned i = 0; i < 25000 && view(operation).pending; ++i) step();

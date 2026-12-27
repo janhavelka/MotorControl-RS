@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "TestCrc.h"
 #include "MotorControlRS/profiles/lichuan_tl57_rs485/Position.h"
 #include <algorithm>
 #include <cassert>
@@ -33,8 +34,7 @@ struct Fixture {
     Status prepare() { return Tl::prepareMove(m,cmd,axis,ref,facts,2,10,10000); }
 };
 std::vector<uint8_t> frame(std::vector<uint8_t> bytes) {
-    auto crc = Tl::calcCrc16(bytes.data(),bytes.size());
-    bytes.push_back(static_cast<uint8_t>(crc)); bytes.push_back(static_cast<uint8_t>(crc>>8)); return bytes;
+    TestCrc::appendCrc(bytes); return bytes;
 }
 std::vector<uint8_t> reply(std::initializer_list<uint16_t> words) {
     std::vector<uint8_t> bytes = {1,3,static_cast<uint8_t>(words.size()*2)};

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Local polling controls exercise the production application and console paths.
+#include "TestCrc.h"
 #include "../examples/probe_cli/ProbeApp.cpp"
 #include "fakes/esp32_uart/UsbConsoleFixture.h"
 #include "../examples/probe_cli/ArduinoPlatform.cpp"
@@ -129,7 +130,7 @@ void testTargetSelectionIsLocalAndPreservesUncertainResults() {
     assert(ESS::prepareIdentity(identity.read, app->axis.target, identity.operationId,
         nowUs(), nowUs() + REQUEST_US, communicationTuple(app->serial.active)));
     uint8_t bytes[] = {1, 3, 8, 0x4E, 0xEA, 0, 0x29, 0, 1, 0, 0, 0, 0};
-    const auto crc = ESS::calcCrc16(bytes, sizeof(bytes) - 2);
+    const auto crc = TestCrc::modbus(bytes, sizeof(bytes) - 2);
     bytes[11] = static_cast<uint8_t>(crc); bytes[12] = static_cast<uint8_t>(crc >> 8);
     ReadEvent read; read.target = app->axis.target; read.operationId = identity.operationId;
     read.kind = ReadEventKind::FRAME; read.frame = bytes; read.length = sizeof(bytes); read.txAccepted = 8;

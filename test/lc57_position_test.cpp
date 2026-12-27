@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "TestCrc.h"
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Position.h>
 #include <algorithm>
 #include <array>
@@ -21,9 +22,7 @@ struct PlanStep {
 };
 
 std::vector<uint8_t> seal(std::vector<uint8_t> bytes) {
-    const uint16_t crc = LC::calcCrc16(bytes.data(), bytes.size());
-    bytes.push_back(static_cast<uint8_t>(crc));
-    bytes.push_back(static_cast<uint8_t>(crc >> 8));
+    TestCrc::appendCrc(bytes);
     return bytes;
 }
 
@@ -89,7 +88,7 @@ LC::PreparedMove next(const LC::MoveContext& context, const PlanStep& expected, 
     assert(work.function == expected.function && work.reg == expected.reg);
     assert(wireWord(work.bytes + 2) == expected.reg && wireWord(work.bytes + 4) == expected.quantity);
     assert(work.deadlineUs <= DEADLINE && work.dispatchDeadlineUs <= work.deadlineUs);
-    assert(LC::calcCrc16(work.bytes, work.length) == 0);
+    assert(TestCrc::modbus(work.bytes, work.length) == 0);
     return work;
 }
 

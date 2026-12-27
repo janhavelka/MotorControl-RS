@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Exercise the private session boundary with the real console, without App or
 // implementation inclusion. Faults enter through its ordinary output sink.
+#include "TestCrc.h"
 #include "../examples/probe_cli/DebugSession.h"
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Codec.h>
 #include <cassert>
@@ -123,7 +124,7 @@ void copiedLcWindows() {
 
     auto rx = tx; rx.kind = TrafficKind::RX; ++rx.sequence;
     const auto finish = [](TrafficRecord& frame, uint16_t payload) {
-        const auto crc = LC::calcCrc16(frame.bytes, payload);
+        const auto crc = TestCrc::modbus(frame.bytes, payload);
         frame.bytes[payload] = static_cast<uint8_t>(crc);
         frame.bytes[payload + 1] = static_cast<uint8_t>(crc >> 8);
         frame.length = payload + 2;

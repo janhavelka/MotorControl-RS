@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "TestCrc.h"
 #include "MotorControlRS/profiles/lichuan_tl57_rs485/Velocity.h"
 #include <cassert>
 #include <string>
@@ -10,8 +11,7 @@ namespace {
 std::vector<uint8_t> reply(std::initializer_list<uint16_t> words) {
     std::vector<uint8_t> bytes = {1,3,static_cast<uint8_t>(2*words.size())};
     for (auto x : words) { bytes.push_back(static_cast<uint8_t>(x>>8)); bytes.push_back(static_cast<uint8_t>(x)); }
-    auto crc = Tl::calcCrc16(bytes.data(),bytes.size());
-    bytes.push_back(static_cast<uint8_t>(crc)); bytes.push_back(static_cast<uint8_t>(crc>>8));
+    TestCrc::appendCrc(bytes);
     return bytes;
 }
 struct Run {

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "TestCrc.h"
 #include <MotorControlRS/profiles/ess_rs/Discovery.h>
 #include <cassert>
 #include <cstring>
@@ -31,11 +32,7 @@ ReadEvent local(const ESS_RS::PreparedProbe& p, ReadEventKind kind) {
     ReadEvent e; e.target = p.target; e.operationId = p.operationId; e.kind = kind; return e;
 }
 void seal(uint8_t* bytes, std::size_t size) {
-    uint16_t crc = 0xFFFF;
-    for (std::size_t i = 0; i < size - 2; ++i) {
-        crc ^= bytes[i];
-        for (unsigned b = 0; b < 8; ++b) crc = (crc >> 1) ^ ((crc & 1) ? 0xA001 : 0);
-    }
+    const uint16_t crc = TestCrc::modbus(bytes, size - 2);
     bytes[size - 2] = static_cast<uint8_t>(crc); bytes[size - 1] = static_cast<uint8_t>(crc >> 8);
 }
 void inventoryAndPreparation() {
@@ -214,7 +211,7 @@ int main() {
     // K-06: a reply to a query not fully transmitted cannot report a responder.
     ESS_RS::PreparedProbe prepared; assert(ESS_RS::prepareProbe(prepared, target(), 5, 100, 1000));
     uint8_t reply[] = {1, 3, 2, 0, 9, 0, 0};
-    const uint16_t value = ESS_RS::calcCrc16(reply, 5); reply[5] = static_cast<uint8_t>(value); reply[6] = static_cast<uint8_t>(value >> 8);
+    const uint16_t value = TestCrc::modbus(reply, 5); reply[5] = static_cast<uint8_t>(value); reply[6] = static_cast<uint8_t>(value >> 8);
     for (std::size_t accepted : {std::size_t(0), std::size_t(7)}) {
         auto e = frame(prepared, reply, sizeof(reply)); e.txAccepted = accepted;
         ESS_RS::ProbeObservation unchanged; unchanged.rawModel = 0xA55A; Saved<ESS_RS::ProbeObservation> saved(unchanged);

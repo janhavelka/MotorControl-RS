@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "TestCrc.h"
 #include <MotorControlRS/profiles/ess_rs/ControlSettings.h>
 #include <MotorControlRS/profiles/ess_rs/Registers.h>
 #include <cassert>
@@ -17,7 +18,7 @@ template<class T> struct Saved {
 std::vector<uint8_t> reply(std::initializer_list<uint16_t> words) {
     std::vector<uint8_t> b={1,3,static_cast<uint8_t>(words.size()*2)};
     for (auto w:words) { b.push_back(static_cast<uint8_t>(w>>8)); b.push_back(static_cast<uint8_t>(w)); }
-    const uint16_t crc=E::calcCrc16(b.data(),b.size()); b.push_back(static_cast<uint8_t>(crc)); b.push_back(static_cast<uint8_t>(crc>>8)); return b;
+    TestCrc::appendCrc(b); return b;
 }
 ActionEvent local(const E::DriverContext& c,ReadEventKind kind) {
     ActionEvent e; e.transport.target=c.target; e.transport.operationId=c.operationId;
@@ -96,7 +97,7 @@ void readAndPreservation() {
         auto bad=reply({40,100,50,4000});
         if(fault==0) bad.back()^=1;
         if(fault==1) bad=reply({40,100,50});
-        if(fault==2) { bad={1,0x83,2}; const auto crc=E::calcCrc16(bad.data(),bad.size()); bad.push_back(static_cast<uint8_t>(crc));bad.push_back(static_cast<uint8_t>(crc>>8)); }
+        if(fault==2) { bad={1,0x83,2}; TestCrc::appendCrc(bad); }
         supply(c,bad); assert(c.state==ReadState::FAILED&&!E::getControl(c,out)); old.check(out);
     }
     assert(E::prepareControlRead(c,target(),11,17,100,130)); supply(c,reply({2,65535,5600,150}));
@@ -233,7 +234,7 @@ void deadlineEvidence() {
     assert(!c.progress[7].acknowledged&&c.progress[7].execution==ActionExecution::UNKNOWN&&c.uncertain&&c.effects==bit(7));
     assert(c.observations[0].status&&c.observations[0].responseConfirmed&&c.observations[0].latestUs==9002);
     std::vector<uint8_t> exception={1,0x86,2};
-    auto crc=E::calcCrc16(exception.data(),exception.size());exception.push_back(static_cast<uint8_t>(crc));exception.push_back(static_cast<uint8_t>(crc>>8));
+    TestCrc::appendCrc(exception);
     c=update(request());late=frame(c,exception,9001);
     assert(E::advanceDriver(c,late,9003)&&c.outcome==E::DriverOutcome::DEADLINE);
     assert(c.progress[7].execution==ActionExecution::UNKNOWN&&c.uncertain&&c.effects==bit(7));

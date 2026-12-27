@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "TestCrc.h"
 #include "../examples/probe_cli/ProbeConsole.h"
 #include <cassert>
 #include <cstring>
@@ -49,7 +50,7 @@ int main(int argc, char** argv) {
         auto& finding=s.findings[0];Core::ActiveSerialTuple serial;
         serial.known=true;serial.baud=115200;serial.dataBits=8;serial.parity=Core::SerialParity::NONE;serial.stopBits=1;
         assert(Core::prepareProbe(finding.request,Core::DriveProfile::ESS_RS,s.originalTarget,8,100,500100,serial));
-        uint8_t raw[]={1,3,2,3,5,0,0};const uint16_t crc=Core::ESS_RS::calcCrc16(raw,5);
+        uint8_t raw[]={1,3,2,3,5,0,0};const uint16_t crc=TestCrc::modbus(raw,5);
         raw[5]=static_cast<uint8_t>(crc);raw[6]=static_cast<uint8_t>(crc>>8);
         Core::ReadEvent event;event.target=s.originalTarget;event.operationId=8;event.frame=raw;event.length=sizeof(raw);
         event.qualified=true;event.earliestUs=101;event.latestUs=102;event.txAccepted=8;
