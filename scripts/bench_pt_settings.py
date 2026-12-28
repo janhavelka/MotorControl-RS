@@ -91,11 +91,16 @@ def validate_plan(live, address):
     """Every setting must have the ordinary typed route back to its exact value."""
     if not live.pt_plan["admissible"]:
         raise probe.BenchError("PT restoration plan refused")
-    steps = {(s["key"], s["index"]): s for s in live.pt_plan["steps"] if s["drive"] == address}
+    member = [s for s in live.pt_plan["steps"] if s["drive"] == address]
+    steps = {(s["key"], s["index"]): s for s in member}
+    if len(steps) != len(member):
+        raise probe.BenchError("duplicate PT inverse")
     fields = [("io." + terminal, None) for terminal in records.TERMINALS] + [("drive.position-mode", None)]
     fields.extend(("records.position." + name, n) for n in range(1, 17) for name in ("speed", "target"))
     if live.pt_case["id"] in ("B1", "W0b", "W0c"):
         fields.append(("io.input-polarity", None))
+    fields.extend(key for key in steps if key[0] in
+                  ("records.start", "records.position.acceleration", "records.position.deceleration"))
     for key in fields:
         step = steps.get(key)
         if not step or step["target"] != original(live, step) or step["baseline"] != step["target"]:
@@ -103,6 +108,7 @@ def validate_plan(live, address):
         command, kwargs, _ = records.write_call(step, step["target"], address)
         if command != step["write"]["command"] or kwargs != records._tuples(step["write"]["kwargs"]):
             raise probe.BenchError("PT inverse route changed for %s" % step["key"])
+    live.pt_case.setdefault("verified_inverses", {})[address] = fields
 
 
 def acknowledged(reply, step, prior, value):
@@ -122,6 +128,8 @@ def acknowledged(reply, step, prior, value):
 def write(live, address, key, value, index=None, mappings=None):
     """Check prior and binding before dispatch. Leave any unconfirmed write latched."""
     require_known(live)
+    if (key, index) not in live.pt_case.get("verified_inverses", {}).get(address, ()):
+        raise probe.BenchError("no checked PT inverse for drive %d %s" % (address, key))
     return write_setting(live, live.pt_case, address, key, value, index, mappings)
 
 

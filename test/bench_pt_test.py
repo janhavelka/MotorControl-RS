@@ -249,6 +249,68 @@ class EvidenceTest(unittest.TestCase):
         layout.assert_not_called()
 
 
+class ComparisonTest(unittest.TestCase):
+    def test_comparisons_bound_all_slots_and_include_the_stop(self):
+        for cid, drive, travel in (("P4", 1, 1600), ("P6", 1, 3200), ("P7", 4, 3000)):
+            table = pt.comparison_table(cid, drive, 0, 4000 - travel)
+            self.assertEqual(len(table), 16)
+            for n in range(1, 17):
+                expected = ([15, 100, 100, 0, 100] if n > 8 else
+                            [300, 500, 500, 0, 3000] if cid == "P7" else [60, 100, 100, 0, 200*n])
+                self.assertEqual(table[n], expected)
+            for margin in (None, 0, 4001 - travel):
+                with self.assertRaises(pt.probe.BenchError):
+                    pt.comparison_table(cid, drive, 0, margin)
+            for address, start in ((2, 0), (drive, 0x0FFFFFFF-3999)):
+                with self.assertRaises(pt.probe.BenchError):
+                    pt.comparison_table(cid, address, start, 100)
+
+    def test_p4_firmware_waits_and_contact_uncertainty(self):
+        self.assertEqual([o for o in pt.PIN_OUTPUTS if pt.pin_levels(1)[o] != pt.pin_levels(5)[o]], ["mosfet2"])
+        change, edge, release = [0, 55000], [60000, 61000], [66000, 100000]
+        self.assertEqual(pt.selector_timing(60000, 50000, change, edge, release), "PASS")
+        for setup, hold in ((59999, 50000), (60000, 49999)):
+            self.assertEqual(pt.selector_timing(setup, hold, change, edge, release), "FAIL")
+        for before, after in (([0, 55001], release), (change, [65999, 100000]), (None, release)):
+            self.assertEqual(pt.selector_timing(60000, 50000, before, edge, after), "indeterminate")
+        self.assertEqual(pt.selector_timing(60000, 50000, [59000, 60000], edge, release), "FAIL")
+
+    def test_p6_only_a_bounded_simulation_can_compare_two_edges(self):
+        def result(delta=1600, episodes=1, edge=(80000, 81000), watch=2000000):
+            return pt.simulated_second_edge(50000, (60000, 900000), edge, watch, delta, episodes, True)
+        self.assertEqual(result(), "no further start observed")
+        self.assertEqual(result(3200, 2), "queued")
+        self.assertEqual(result(100), "stopped short")
+        self.assertEqual(result(2500), "indeterminate")
+        self.assertEqual(result(watch=1999999), "indeterminate")
+        for edge in ((50000, 80000), (80000, 900000), None):
+            self.assertEqual(result(edge=edge), "indeterminate")
+
+    def test_p7_two_metrics_reverse_repeat_and_slot_control(self):
+        def trial(op, slot, word):
+            return dict(operation_id=op, address=4, slot=slot, word=word, readback=word, written=word != 0,
+                        original=0, ending=0, restored=True, lost_edges=0, running_bracketed=True,
+                        y0_function=2, aux1_inverted=True, transitions=2, on_to_running=[10, 20],
+                        duration=[1000-word, 1010-word])
+        control = [trial(i, 1, 0) for i in (1, 2)]
+        grade = pt.start_speed_intervals
+        self.assertEqual(grade(1, control, "duration"), "read-only control")
+        control[1]["written"] = True
+        self.assertEqual(grade(1, control, "duration"), "FAIL")
+        for slot in range(2, 9):
+            rows = [trial(i, slot, word) for i, word in enumerate((0, 60, 180, 180, 60, 0), 1)]
+            self.assertEqual(grade(slot, rows, "duration"), "decreasing")
+            self.assertEqual(grade(slot, rows, "on_to_running"), "indeterminate")
+            for fault in (dict(address=2), dict(slot=1), dict(operation_id=1), dict(readback=60),
+                          dict(ending=60), dict(restored=False)):
+                self.assertEqual(grade(slot, rows[:-1] + [dict(rows[-1], **fault)], "duration"), "FAIL")
+            for fault in (dict(lost_edges=1), dict(transitions=1), dict(duration=[950, 1001]), dict(aux1_inverted=False)):
+                self.assertEqual(grade(slot, rows[:-1] + [dict(rows[-1], **fault)], "duration"), "indeterminate")
+            for row in rows[2:4]:
+                row["duration"] = [1100, 1200]
+            self.assertEqual(grade(slot, rows, "duration"), "non-monotone")
+
+
 class PinMapTest(unittest.TestCase):
     def test_all_eight_records(self):
         for record in range(1, 9):

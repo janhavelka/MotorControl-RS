@@ -9,23 +9,13 @@ import bench_probe as probe
 import bench_records as records
 
 
-def needs_activation(address, word):
-    return address == records.FIXTURE["y0_owner"] and word == 30
-
-
 def matches(relation, address, word, config, functions):
     """Same explicit raw facts as V1, independent of V1's restore procedure."""
     return (records.start_speed_matches(relation, address, word, config, functions)
             and set(relation) <= {"address", "raw_word", "minimum_rpm", "config", "input_functions", "evidence",
                                   "measured_at", "activation_evidence"}
-            and (not needs_activation(address, word) or activation_known(relation))
             and ("measured_at" not in relation or
                  isinstance(relation["measured_at"], str) and bool(relation["measured_at"].strip())))
-
-
-def activation_known(relation):
-    source = (relation or {}).get("activation_evidence")
-    return isinstance(source, str) and bool(source.strip())
 
 
 def _refuse(address, reason):
@@ -51,7 +41,7 @@ def preflight(live, address, profile):
     """Called after matching the fresh original to the planned restoration, before any layout write."""
     stated = live.facts[str(address)]
     relation = stated.get("position_relation")
-    if relation is None and (stated["position_relation_required"] or
+    if relation is None and (records.needs_activation(address, profile["current"][0]) or stated["position_relation_required"] or
                              profile.get("start_speed_relation_required") is not False):
         _refuse(address, "independent evidence required before setup")
     if relation is not None:

@@ -703,7 +703,7 @@ def selected_ready(live, address, *, moving=False):
         p = position.qualify(live, address, proof, expected_binding=expected)
     else:
         p, _ = checked_profile(live, address, binding=pin["binding"], serial=pin["serial"])
-        if moving and p.get("start_speed_relation_required") is not False:
+        if moving and (records.needs_activation(address, p["current"][0]) or p.get("start_speed_relation_required") is not False):
             position._refuse(address, "independent selected evidence required")
     if "selected" not in pin:
         expected = [*pin["words"][:3], RPM, 0, R1_GROUP]
@@ -1080,7 +1080,7 @@ def check_motion_evidence(record, baseline):
     """Require the fixture's independent speed source before reserving a run."""
     owner = records.FIXTURE["y0_owner"]
     start_word = baseline["drives"][str(owner)]["reads"]["motion-profile"]["raw"][0]
-    if position.needs_activation(owner, start_word) and not record["facts"][str(owner)].get("group_relation"):
+    if records.needs_activation(owner, start_word) and not record["facts"][str(owner)].get("group_relation"):
         position._refuse(owner, "word 30 needs independent minimum and activation evidence")
 
 

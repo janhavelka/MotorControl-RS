@@ -2053,6 +2053,11 @@ def _same_raw_words(expected, observed):
             all(type(value) is int for words in (expected, observed) for value in words.values()))
 
 
+def needs_activation(address, word):
+    """The fixture's drive 4 word 30 needs a separate activation observation."""
+    return address == FIXTURE["y0_owner"] and word == 30
+
+
 def start_speed_matches(relation, address, word, config, functions):
     """Only explicit evidence can relate a native word to a minimum position speed."""
     return (isinstance(relation, dict) and
@@ -2061,6 +2066,8 @@ def start_speed_matches(relation, address, word, config, functions):
             0 <= word <= 3000 and
             type(relation.get("minimum_rpm")) is int and 1 <= relation["minimum_rpm"] <= 3000 and
             isinstance(relation.get("evidence"), str) and bool(relation["evidence"].strip()) and
+            (not needs_activation(address, word) or
+             isinstance(relation.get("activation_evidence"), str) and bool(relation["activation_evidence"].strip())) and
             _same_raw_words(relation.get("config"), config) and
             isinstance(functions, list) and len(functions) == 4 and relation.get("input_functions") == functions and
             all(type(f) is int and 0 <= f <= 17 for f in functions + relation["input_functions"]))

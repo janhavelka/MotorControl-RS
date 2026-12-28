@@ -97,7 +97,8 @@ def qualify(live, joined, addresses=DRIVES, functions=None, *, preflight=False):
         _validate(live, address, row, expected, functions)
         relation = evidence(live, address)
         if not relation:
-            if row["start_speed_relation_required"] or row["start_speed_relation_valid"]:
+            if (records.needs_activation(address, row["raw_word"]) or row["start_speed_relation_required"]
+                    or row["start_speed_relation_valid"]):
                 position._refuse(address, "independent evidence required before setup")
             if row["raw_word"] > 60:
                 position._refuse(address, "start_speed_above_request")
@@ -379,7 +380,7 @@ def pin_setup(live, addresses):
         raise probe.BenchError("missing profile inverse before layout changes")
     for address in addresses:
         pin = pin_original(live, address, before_layout=True)
-        if pin["required"] is not False and not evidence(live, address):
+        if (pin["required"] is not False or records.needs_activation(address, pin["words"][0])) and not evidence(live, address):
             position._refuse(address, "independent evidence required before layout changes")
     live.snapshots["original_profiles"] = live.detail["profiles"]
 

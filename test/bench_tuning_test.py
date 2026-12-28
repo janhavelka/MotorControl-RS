@@ -11,6 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import bench_records as records  # noqa: E402
 import bench_scenarios as scenarios  # noqa: E402
 import bench_tuning as tun  # noqa: E402
+from bench_scenarios_test import POSITION_RELATION  # noqa: E402
+from pt_returns import ReturnBench, words  # noqa: E402
 
 
 def sample(end_us, motion):
@@ -272,7 +274,8 @@ class TuningEvidenceTest(unittest.TestCase):
         prior = dict(address=4, observation={"raw": [0, 0]})
         terminal = dict(operation_id=11, exact_restore_source=0)
 
-        def apply(console, step, timeout_s, check):
+        def apply(console, step, timeout_s, check, binding=None):
+            self.assertIsNone(binding)
             check({"group": prior})
             return dict(written=True, uncertain=False, reply=terminal)
 
@@ -313,6 +316,52 @@ class TuningEvidenceTest(unittest.TestCase):
             self.assertNotIn(mock.call("motion-profile", host_args=("forget",)), live.checked.call_args_list)
 
 
+class TuningBench(ReturnBench):
+    """Use the PT fixture's profile and clock for two signed tuning legs."""
+    def __init__(self):
+        super().__init__(4)
+        self.state[4]["position"] = words(0)
+        self.required = True
+        self.synchronized = True
+        self.moves = []
+
+    def begin(self, name, **kwargs):
+        assert name == "move-relative" and self.selected == kwargs["address"]
+        self.moves.append(int(kwargs["move_args"][0]))
+        return SimpleNamespace(accepted=True, terminal=True, operation_id=self._next())
+
+    def wait(self, handle, **kwargs):
+        delta = self.moves[-1]
+        self.after += delta
+        self.feedback_reads = 0
+        self.state[4]["position"] = words(self.after)
+        profile = self.settings[4]["motion-profile"]
+        profile[3:] = [120, *words(delta)]
+        if self.fail_at == "lost":
+            raise TimeoutError("lost terminal")
+        return dict(ok=True, state="succeeded", status="OK", outcome="observed", completion="observed",
+                    operation_id=handle.operation_id, target=4, address=4, generation=self.binding,
+                    configuration_generation=self.configuration, host_serial=dict(known=True, generation=self.serial),
+                    move_kind="relative", effective_native=delta, uncertain=False, staging_applied=True,
+                    setup_execution="acknowledged", execution="acknowledged", staging_words=profile[1:])
+
+    def _command(self, name, address, host, driver, kwargs):
+        if name == "read-state" and self.fail_at == "return-drift" and len(self.moves) == 2:
+            self.feedback_reads += 1
+            if self.feedback_reads == 3:
+                self.state[4]["position"] = words(1)
+        reply = super()._command(name, address, host, driver, kwargs)
+        if name == "stop":
+            reply["host_serial"]["known"] = True
+            if self.fail_at == "wrong-stop" and address == 4:
+                reply.update(address=2, target=2)
+            if self.fail_at == "old-stop":
+                reply["operation_id"] = 1
+            if self.fail_at == "uncertain-stop":
+                reply["uncertain"] = True
+        return reply
+
+
 class TuningGuardTest(unittest.TestCase):
     def setUp(self):
         self.console = mock.Mock(synchronized=True)
@@ -341,6 +390,101 @@ class TuningGuardTest(unittest.TestCase):
         self.assertEqual(write.call_count, 1, run.deviations)
         restore.assert_not_called()
         self.assertTrue(run.hold_selection)
+
+    def test_t11_unexpected_algorithm_admission_never_reaches_a_setter(self):
+        with mock.patch.object(tun, "restore_check", return_value=dict(ok=True, admitted=True)), \
+                mock.patch.object(tun, "refused_write") as setter, mock.patch.object(tun, "baseline_value", return_value=3):
+            with self.assertRaises(tun.probe.BenchError):
+                tun.case_algorithm(self.live)
+            setter.assert_not_called()
+
+    def test_t11_checks_both_refusals_without_traffic(self):
+        self.args.image_level = "21"
+        self.live.baseline = records.load_baseline()
+        self.console.command.return_value = dict(ok=True, operation_id=7)
+        self.console.begin.return_value = SimpleNamespace(accepted=False)
+        self.console.wait.return_value = dict(ok=False, result="invalid", operation_id=0)
+        check = dict(ok=True, admitted=False, reason="algorithm_refused")
+        with mock.patch.object(records, "use_drive"), mock.patch.object(records, "_prerequisites"), \
+                mock.patch.object(tun, "restore_check", return_value=check):
+            result = tun.case_algorithm(self.live)
+        self.assertEqual(list(result["writes"]), [1, 2])
+        self.assertTrue(all(map(tun.zero_traffic, result["writes"].values())))
+        self.assertIsNone(self.live.pending_write)
+
+    def test_unexpected_acceptance_latches_the_negative_trial(self):
+        self.args.image_level = "21"
+        self.live.baseline = records.load_baseline()
+        self.console.command.return_value = dict(ok=True, operation_id=7)
+        self.console.begin.return_value = SimpleNamespace(accepted=True)
+        self.console.wait.return_value = dict(ok=False, uncertain=True)
+        with mock.patch.object(records, "use_drive"), mock.patch.object(records, "_prerequisites"):
+            with self.assertRaises(tun.probe.BenchError):
+                tun.refused_write(self.live, "control.algorithm", 1)
+            with self.assertRaises(tun.probe.BenchError):
+                tun.refused_write(self.live, "control.algorithm", 2)
+        self.console.begin.assert_called_once()
+        self.assertEqual(self.live.pending_write, "control.algorithm")
+
+    def test_pinned_setting_cannot_borrow_a_terminal_or_readback(self):
+        baseline = records.load_baseline()
+        self.args.image_level = "21"
+        pin = dict(address=4, binding_generation=3, serial_generation=2)
+        reply = dict(ok=True, operation_id=10, address=4, target=4, generation=3, host_serial=dict(known=True, generation=2))
+        for fault in ("terminal", "readback", "old", None):
+            with self.subTest(fault=fault):
+                live = tun.Live(self.console, mock.Mock(), baseline, self.args, 5)
+                live.expected_profile = baseline["drives"]["4"]["reads"]["motion-profile"]["raw"]
+                live.snapshots["action_profile"] = pin
+                self.console.command.return_value = dict(reply, address=4)
+                outcome = dict(written=True, uncertain=False, reply=dict(reply, address=2 if fault == "terminal" else 4))
+                read = dict(reply, operation_id=9 if fault == "old" else 11, generation=4 if fault == "readback" else 3)
+                with mock.patch.object(records, "apply_write", return_value=outcome) as write, \
+                        mock.patch.object(records, "readback", return_value=(8, dict(reply=read))):
+                    if fault:
+                        with self.assertRaises(tun.probe.BenchError):
+                            tun.write(live, "filters.deviation-threshold", 8)
+                        self.assertTrue(live.pending_write)
+                    else:
+                        self.assertEqual(tun.write(live, "filters.deviation-threshold", 8), 8)
+                        self.assertIsNone(live.pending_write)
+                    self.assertEqual(write.call_args.kwargs.get("binding"), (4, 3, 2))
+
+    def test_pinned_round_trip_and_abort_through_cleanup(self):
+        args = scenarios.arguments(["--scenario", "control-tuning", "--firmware", __file__, "--plan-only",
+                                    "--image-level", "21", "--address", "4", "--cases", "T3"])
+        args.position_relation = POSITION_RELATION
+        baseline = records.load_baseline()
+        for fault in (None, "wrong-stop", "old-stop", "uncertain-stop", "return-drift", "lost", "replaced", "ack"):
+            with self.subTest(fault=fault):
+                console = TuningBench()
+                run = scenarios._Run(scenarios.folder_plan(args, baseline), mock.Mock())
+                plan = run.scenario["restoration_plan"]
+                live = tun.Live(console, run, baseline, args, 5)
+                live.facts = run.scenario["facts"]
+                scenarios._pin_action_profile(live, plan, 4)
+                live.expected_profile = list(live.snapshots["action_profile"]["original"])
+                console.fail_at = fault
+                with mock.patch.object(tun, "headroom"):
+                    if fault in ("return-drift", "lost", "replaced"):
+                        with self.assertRaises((TimeoutError, tun.probe.BenchError)):
+                            tun.move_m(live)
+                        self.assertEqual(len(console.moves), 2 if fault == "return-drift" else 1)
+                        continue
+                    trial = tun.move_m(live)
+                self.assertEqual(console.moves, [2000, -2000])
+                self.assertEqual(trial["returned_to"], trial["start_position"])
+                self.assertEqual(sum(name == "motion-profile-start-speed-relation" for name, _ in console.calls), 1)
+                if fault:
+                    with self.assertRaises(tun.probe.BenchError):
+                        scenarios._stop_restore(console, live, run, plan, 5, owner=4)
+                else:
+                    scenarios._stop_restore(console, live, run, plan, 5, owner=4)
+                self.assertEqual(run.hold_selection, bool(fault))
+                inverses = [kw for name, kw in console.calls
+                            if name == "motion-profile" and kw["host_args"] == ("restore",)]
+                self.assertEqual(len(inverses), 1 if fault in (None, "ack") else 0)
+                self.assertFalse(any(name == "useaddr" for name, _ in console.calls))
 
     def test_return_profile_source_replacement_blocks_the_second_move(self):
         pin = {"address": 4, "binding_generation": 3, "serial_generation": 2, "id": 8,
@@ -396,9 +540,15 @@ class TuningGuardTest(unittest.TestCase):
                 live = tun.Live(self.console, run, baseline, self.args, 5)
                 live.snapshots["action_profile"] = pin
                 live.expected_profile = staged
-                self.console.command.return_value = dict(ok=True, execution="acknowledged", outcome="observed")
+                def command(name, address=4, **kwargs):
+                    return dict(ok=True, state="succeeded", execution="acknowledged", outcome="observed", completion="observed",
+                                address=address, target=address, operation_id=address, generation=3,
+                                host_serial=dict(known=True, generation=2), stop_policy="fast", saved=False, pending=False)
+
+                self.console.command.side_effect = command
                 inverse = dict(end, id=13, delivered_us=200)
-                with mock.patch.object(tun, "profile_wiring"), mock.patch.object(records, "enabled_idle"), \
+                with mock.patch.object(tun, "profile_wiring"), mock.patch.object(
+                        records, "enabled_idle", side_effect=lambda live, a, **kw: command("read-state", a)), \
                         mock.patch.object(tun.position, "checked_profile", side_effect=[
                             (read, binding, {}), (end, dict(binding, configuration_generation=6), dict(started_us=210))
                         ]), mock.patch.object(tun.motion, "restore_profile", return_value=inverse) as restore, \
@@ -443,7 +593,8 @@ class TuningGuardTest(unittest.TestCase):
         live = alarms.Live(self.console, mock.Mock(), baseline, self.args, 5)
         written = []
 
-        def apply(console, step, timeout_s, check):
+        def apply(console, step, timeout_s, check, binding=None):
+            self.assertIsNone(binding)
             read = step["read"]
             original = baseline["drives"]["4"]["reads"][read]["raw"]
             raw = list(original["raw"] if read == "driver" else original)
@@ -544,7 +695,7 @@ class TuningGuardTest(unittest.TestCase):
         for here, terminal, allowed in ((2000, ok, True), (2001, ok, False), (-1, ok, False),
                                         (2000, dict(ok, execution="unknown"), False),
                                         (10, dict(ok=False, outcome="observation_limit"), False)):
-            live = mock.Mock(address=4, samples=[])
+            live = mock.Mock(address=4, samples=[], expected_profile=None)
             live.edges.return_value = ([], [])
             live.view.return_value = {"now_us": 100}
             live.read_state.side_effect = [dict(st(position), address=4, windows={"motion": [110, 120]})

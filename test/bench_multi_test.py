@@ -563,10 +563,12 @@ class GroupEvidenceTests(unittest.TestCase):
                     multi.group_state(c.live)
 
     def test_equal_words_one_missing_relation_no_plan(self):
-        c = DeclarationConsole()
-        with self.assertRaisesRegex(multi.probe.BenchError, "drive 4.*start_speed_relation"):
-            multi.install_coordinates(c.live)
-        self.assertEqual(c.installs, [])
+        for required in ({4}, set()):
+            c = DeclarationConsole()
+            c.required = required
+            with self.assertRaisesRegex(multi.probe.BenchError, "drive 4.*start_speed_relation"):
+                multi.install_coordinates(c.live)
+            self.assertEqual(c.installs, [])
 
     def test_failed_group_refresh_does_not_repeat_or_reuse_receipts(self):
         c = DeclarationConsole()

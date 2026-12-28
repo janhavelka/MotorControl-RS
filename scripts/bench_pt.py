@@ -145,6 +145,104 @@ def selected_record(raw_inputs: int, count: int = 3) -> int:
     return 1 + sum(((raw_inputs >> (1 + b)) & 1) << b for b in range(count))
 
 
+def comparison_table(cid, address, position, stop_margin):
+    """Offline P4/P6/P7 controls. Budget the worst unintended selection before a return."""
+    if cid not in ("P4", "P6", "P7") or type(address) is not int or address != (4 if cid == "P7" else 1):
+        raise probe.BenchError("comparison belongs to a different case or member")
+    if (type(position) is not int or abs(position) + REL_BOUND > 0x0FFFFFFF
+            or type(stop_margin) is not int or stop_margin <= 0):
+        raise probe.BenchError("missing PT reference or stopping margin")
+    table = {}
+    for slot in range(1, 17):
+        if slot > 8:
+            target, rpm, ramp = 100, W0_OTHER_RPM, 100
+        elif cid == "P7":
+            target, rpm, ramp = 3000, 300, 500
+        else:
+            target, rpm, ramp = 200 * slot, 60, 100
+        table[slot] = [rpm, ramp, ramp, 0, target]
+    distance = max(signed(words[3:]) for words in table.values()) * (2 if cid == "P6" else 1)
+    if distance + stop_margin > REL_BOUND:
+        raise probe.BenchError("PT comparison exceeds travel including stop")
+    return table
+
+
+def selector_timing(setup_us, hold_after_off_us, change, trigger, release):
+    """P4 fixture waits and contact intervals in microseconds, including filter uncertainty."""
+    if (type(setup_us) is not int or setup_us < int(SETTLE_S * 1e6)
+            or type(hold_after_off_us) is not int or hold_after_off_us < 50000):
+        return "FAIL"
+    if not all(_interval(pair) for pair in (change, trigger, release)):
+        return "indeterminate"
+    if trigger[1] - change[0] < 5000 or release[1] - trigger[0] < 5000:
+        return "FAIL"
+    if trigger[0] - change[1] < 5000 or release[0] - trigger[1] < 5000:
+        return "indeterminate"
+    return "PASS"
+
+
+def _interval(pair):
+    return (isinstance(pair, (list, tuple)) and len(pair) == 2 and
+            all(type(t) is int for t in pair) and 0 <= pair[0] <= pair[1])
+
+
+def simulated_second_edge(off_us, running, edge, watch_us, delta, episodes, stopped):
+    """P6 simulated observations only. An uninterrupted run cannot prove a restart."""
+    if (type(off_us) is not int or off_us < 0 or not _interval(running) or not _interval(edge)
+            or not max(off_us, running[0]) < edge[0] <= edge[1] < running[1]
+            or type(watch_us) is not int or watch_us < 2000000 or type(delta) is not int
+            or type(episodes) is not int or episodes < 1 or stopped is not True):
+        return "indeterminate"
+    if episodes == 2 and abs(delta - 3200) <= ENDPOINT_TOLERANCE:
+        return "queued"
+    if episodes == 1 and abs(delta - 1600) <= ENDPOINT_TOLERANCE:
+        return "no further start observed"
+    if episodes == 1 and 0 < delta < 1600 - ENDPOINT_TOLERANCE:
+        return "stopped short"
+    return "indeterminate"
+
+
+def start_speed_intervals(slot, rows, measure):
+    """P7 compare uncertainty bounds across both orders for one slot and one metric."""
+    if (type(slot) is not int or not 1 <= slot <= 8 or measure not in ("on_to_running", "duration")
+            or not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows)):
+        return "FAIL"
+    order = [0, 0] if slot == 1 else [0, 60, 180, 180, 60, 0]
+    if [row.get("word") for row in rows] != order:
+        return "FAIL"
+    original = rows[0].get("original")
+    if type(original) is not int or not 0 <= original <= 180 or slot == 1 and original != 0:
+        return "FAIL"
+    ids = set()
+    for row in rows:
+        operation = row.get("operation_id")
+        if (any(type(row.get(k)) is not int for k in ("address", "slot", "word", "readback", "original", "ending"))
+                or row["address"] != 4 or row["slot"] != slot or row["readback"] != row["word"]
+                or row["original"] != original or row["ending"] != original or row.get("restored") is not True
+                or type(operation) is not int or operation <= 0 or operation in ids
+                or slot == 1 and row.get("written") is not False):
+            return "FAIL"
+        ids.add(operation)
+    for row in rows:
+        if (row.get("lost_edges") != 0 or row.get("running_bracketed") is not True
+                or row.get("y0_function") != 2 or row.get("aux1_inverted") is not True
+                or row.get("transitions") != 2
+                or not _interval(row.get(measure))):
+            return "indeterminate"
+    if slot == 1:
+        return "read-only control"
+    ranges = []
+    for word in (0, 60, 180):
+        first, second = [r[measure] for r in rows if r["word"] == word]
+        ranges.append((min(first[0], second[0]), max(first[1], second[1])))
+    if all(a[1] < b[0] for a, b in zip(ranges, ranges[1:])):
+        return "increasing"
+    if all(a[0] > b[1] for a, b in zip(ranges, ranges[1:])):
+        return "decreasing"
+    ordered = sorted(ranges)
+    return "non-monotone" if all(a[1] < b[0] for a, b in zip(ordered, ordered[1:])) else "indeterminate"
+
+
 def layout_problem(io_words: list, layout: str = "pin3") -> str | None:
     """Why a drive's I/O words are not the named layout, or None."""
     if not (isinstance(io_words, list) and len(io_words) == 9):

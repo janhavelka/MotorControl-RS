@@ -131,7 +131,7 @@ def relation(live, address):
 
 def ready(address=1, *, required=False):
     live = fixture(address)
-    if required:
+    if required or address == 4:
         live.facts[str(address)]["position_relation"] = relation(live, address)
         live.console.required = True
     pt.pin_profile(live, address)
@@ -149,11 +149,19 @@ def count(live, name, args=None):
 def signed_case(address):
     args = SimpleNamespace(address=address, drives=None, cases=["W0c"], image_level="21")
     live = pt.Live(ReturnBench(address), Mock(hold_selection=False), fakes.BASELINE, args, 5)
+    if address == 4:
+        live.facts["4"]["position_relation"] = dict(relation(live, address), input_functions=live.console.io(4)[1:5])
     live.pt_entries, live.pt_plan = pt.plan(args, live.baseline, live.facts)[:2]
     return live
 
 
 class ReturnTest(unittest.TestCase):
+    def test_drive_four_refuses_unqualified_return_even_at_startup(self):
+        live = fixture(4)
+        with self.assertRaisesRegex(pt.probe.BenchError, "independent evidence"):
+            pt.pin_profile(live, 4)
+        self.assertEqual(count(live, "move-absolute"), 0)
+
     def test_p11_terminal_success_does_not_cover_plus_one(self):
         # 2026-12-10_wb21_p11/pt.json, each return had an observed terminal.
         for target in range(1962, 1970):
@@ -341,6 +349,7 @@ class ReturnTest(unittest.TestCase):
 
     def test_group_selection_only_after_preserving_all_owners(self):
         live = fixture()
+        live.facts["4"]["position_relation"] = relation(live, 4)
         live.pt_case["addresses"] = pt.DRIVES
         for address in pt.DRIVES:
             settings.select(live, address)

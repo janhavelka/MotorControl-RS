@@ -911,6 +911,8 @@ def _left_profile(write_list, reason):
 
 def _position_cases(args):
     """Selected-drive consumers only. A single record cannot qualify a group."""
+    if args.scenario == 'control-tuning':
+        return bench_tuning.motion_cases(args)
     if args.scenario == 'pt-segments':
         if (args.drives and list(args.drives) != [args.address]) or {'P9', 'P10', 'P9s'}.intersection(args.cases or []):
             return []
@@ -1013,7 +1015,7 @@ def folder_plan(args, baseline):
             if any(records.stage_step(step) for step in plan['steps']):
                 reads = baseline['drives'][str(address)]['reads']
                 word = reads['motion-profile']['raw'][0]
-                required = position.needs_activation(address, word) or relation is not None
+                required = records.needs_activation(address, word) or relation is not None
                 facts[str(address)].update(position_relation_required=required, position_layout_change=False,
                                            position_relation=relation)
                 if required and (not position.matches(relation, address, word, reads['config']['raw'],
@@ -2887,6 +2889,7 @@ def _stop_restore(console, live, run, plan, timeout, owner=None, *, velocity_lay
     run.hold_selection = True
     # Alarm trials inherit the tuning stop and action guards.
     action_trial = isinstance(live, (bench_stop.Live, bench_tuning.Live))
+    tuning_motion = isinstance(live, bench_tuning.Live) and live.expected_profile is not None
     limits = isinstance(live, bench_lim.Live)
     pv6 = live.pv6 if velocity_layout else None
     pins = live.snapshots.get('original_profiles') if isinstance(live, (bench_starts.Live, bench_stop.Live)) else None
@@ -2897,7 +2900,7 @@ def _stop_restore(console, live, run, plan, timeout, owner=None, *, velocity_lay
             raise probe.BenchError('PV6 cleanup unconfirmed; restoration withheld')
         if pv6.get('restore_started'):
             raise probe.BenchError('PV6 restoration already attempted')
-    elif pins or limits:
+    elif pins or limits or tuning_motion:
         bench_group.cleanup_stops(live)
     else:
         failed = []
@@ -2918,8 +2921,16 @@ def _stop_restore(console, live, run, plan, timeout, owner=None, *, velocity_lay
         raise probe.BenchError('unconfirmed velocity setting; no replay or restoration writes')
     if isinstance(live, bench_tuning.Live) and live.pending_write:
         raise probe.BenchError('unconfirmed %s; no restoration writes' % live.pending_write)
-    if isinstance(live, bench_tuning.Live) and live.expected_profile is not None:
+    if tuning_motion:
+        previous = max((m['operation_id'] for m in live.snapshots.get('tuning_moves', []) if 'operation_id' in m), default=0)
+        for address in addresses:
+            stop = live.snapshots['cleanup_stops'][address]
+            bench_tuning.check_stop(live, address, stop)
+            if stop['operation_id'] <= previous:
+                raise probe.BenchError('stale tuning cleanup stop')
+            previous = stop['operation_id']
         bench_tuning.profile_wiring(live)
+        binding = live.binding(live.address)
     for address in addresses:
         if pv6:
             break  # PV6 already checked stable standstill on every drive.
@@ -2955,15 +2966,15 @@ def _stop_restore(console, live, run, plan, timeout, owner=None, *, velocity_lay
         checked(console, 'velocity-limits', host_args=('reset',), timeout_s=timeout)
         bench_velocity.restore_layout(live)
     pin = live.snapshots.get('action_profile')
-    if isinstance(live, bench_tuning.Live) and live.expected_profile is not None:
+    if tuning_motion:
         read, identity, _ = position.checked_profile(live, live.address)
         bench_tuning.check_profile_source(live, read)
-        binding = (identity['address'], identity['binding_generation'], identity['serial_generation'])
         if read['current'] != pin['original']:
             live.pending_write = 'tuning profile inverse'
             inverse = motion.restore_profile(console, timeout_s=timeout,
                                              on_command=lambda _, args, reply: live.snapshots.update(tuning_inverse=reply))
-            if not motion.profile_inverse_confirmed(inverse, live.address, identity):
+            if (not motion.profile_inverse_confirmed(inverse, live.address, identity)
+                    or inverse.get('original') != pin['original'] or inverse.get('address') != live.address):
                 raise probe.BenchError('unconfirmed tuning profile inverse')
             live.expected_profile = list(pin['original'])
             final, ending, check = position.checked_profile(live, live.address)
@@ -2976,7 +2987,7 @@ def _stop_restore(console, live, run, plan, timeout, owner=None, *, velocity_lay
     run.hold_selection = action_trial or velocity_layout or bool(pin) or bool(pins)
     if pins or limits:
         checked(console, 'motion-profile', host_args=('forget',), timeout_s=timeout)
-    elif not pv6 and (pin or not isinstance(live, bench_tuning.Live)):
+    elif not pv6 and not tuning_motion and (pin or not isinstance(live, bench_tuning.Live)):
         console.command('motion-profile', host_args=('forget',), timeout_s=timeout)
     snapshots = {k: v for k, v in live.snapshots.items() if k in ('home', 'velocity')}
     plan = snapshot_steps_first(plan)
@@ -3026,7 +3037,10 @@ def _stop_restore(console, live, run, plan, timeout, owner=None, *, velocity_lay
     if pin:
         if incomplete:
             raise probe.BenchError('action restoration incomplete')
-        checked(console, 'motion-profile', host_args=('forget',), timeout_s=timeout)
+        if tuning_motion:
+            position._release(live, pin['address'])
+        else:
+            checked(console, 'motion-profile', host_args=('forget',), timeout_s=timeout)
         checked(console, 'read-config', address=pin['address'], timeout_s=timeout)
         checked(console, 'read-state', address=pin['address'], timeout_s=timeout)
         restored = motion.profile_snapshot(console, timeout_s=timeout)
@@ -3652,9 +3666,7 @@ def _tuning(console, args, record, run, baseline):
         run.hold_selection = True
         live.facts = scenario['facts']
         _pin_action_profile(live, plan, args.address)
-        pin = live.snapshots['action_profile']
-        position.preflight(live, args.address, pin)
-        live.expected_profile = list(pin['original'])
+        live.expected_profile = list(live.snapshots['action_profile']['original'])
     detail = {'cases_requested': list(args.cases), 'declarations': declarations['verdict']}
     error = None
     try:

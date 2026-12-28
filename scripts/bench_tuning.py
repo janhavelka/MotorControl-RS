@@ -345,7 +345,25 @@ class Live(starts.Live):
         reply = super().call(name, **kwargs)
         if name == "stop":
             self.last_stop = reply
+        if self.expected_profile is not None and name in ("stop", "read-state", "enable", "alarm-clear") and reply.get("ok"):
+            address = kwargs["address"]
+            if name == "stop":
+                check_stop(self, address, reply)
+            else:
+                records.read_binding(reply, address, self.binding(address))
         return reply
+
+    def binding(self, address):
+        pin = self.snapshots["action_profile"]
+        return (address, pin["binding_generation"], pin["serial_generation"])
+
+
+def check_stop(live, address, reply):
+    records.read_binding(reply, address, live.binding(address))
+    if (not probe.stop_observed(reply) or reply.get("stop_policy") != "fast"
+            or reply.get("completion") != "observed" or reply.get("state") != "succeeded"
+            or reply.get("uncertain", False) is not False or reply.get("action_kind", "stop") != "stop"):
+        raise probe.BenchError("unconfirmed tuning stop on drive %d" % address)
 
 
 headroom = bench_switch.require_headroom
@@ -365,14 +383,15 @@ def check_setter(live):
     velocity.require_settled(live)
     if vars(live).get("expected_profile") is not None:
         profile_wiring(live)
+        return live.binding(live.address)
 
 
 def write(live, key, value):
     """One ordinary write with its planned facts, read back (bench_velocity.write_field)."""
-    check_setter(live)
+    binding = check_setter(live)
     if key in ("io.y0", T12_KEY):
-        return velocity.write_field(live, key, value)
-    return velocity.write_field(live, key, value, expected_prior=baseline_value(live, key))
+        return velocity.write_field(live, key, value, binding=binding)
+    return velocity.write_field(live, key, value, expected_prior=baseline_value(live, key), binding=binding)
 
 
 def setter_step(live, key, value):
@@ -413,9 +432,9 @@ def restored_source(proof, receipt):
 
 def restore_field(live, key, base, proof, row):
     """Keep the setter's actual source independent of the earlier admission check."""
-    check_setter(live)
+    binding = check_setter(live)
     receipt = row.setdefault("restore", {})
-    receipt["readback"] = velocity.write_field(live, key, base, receipt=receipt, expected_prior=row["value"])
+    receipt["readback"] = velocity.write_field(live, key, base, receipt=receipt, expected_prior=row["value"], binding=binding)
     if not restored_source(proof, receipt):
         if "pending_write" in vars(live):
             live.pending_write = key
@@ -447,6 +466,7 @@ def motion_ready(live, rpm=M_RPM):
     if live.expected_profile is not None:
         pin = live.snapshots["action_profile"]
         velocity.require_settled(live)
+        live.move_configuration = None
         wiring = profile_wiring(live)
         proof = live.snapshots.get("position_relation")
         if proof:
@@ -460,9 +480,15 @@ def motion_ready(live, rpm=M_RPM):
                 key: pin[key] for key in ("address", "binding_generation", "serial_generation")})
         else:
             profile, _, _ = position.checked_profile(live, address)
-            if profile.get("start_speed_relation_required") is not False or profile["current"][0] > rpm:
-                position._refuse(address, "independent tuning return evidence required")
         check_profile_source(live, profile)
+        if proof:
+            io = live.checked("io", driver_args=("read",), address=address)
+            config = live.checked("read-config", address=address)
+            state = live.checked("read-state", address=address)
+            position.check_pre_start(live, address, io, config, state)
+        elif (records.needs_activation(address, profile["current"][0])
+              or profile.get("start_speed_relation_required") is not False or profile["current"][0] > rpm):
+            position._refuse(address, "independent tuning return evidence required")
         live.move_configuration = profile["configuration_generation"]
         return profile
     records.use_drive(live.console, live.address, timeout_s=live.timeout)
@@ -690,6 +716,12 @@ def move_m(live, rpm=M_RPM, *, watch_brake_s=None, before_return=None, allow_err
             trial["return_reconcile"] = reconcile(live)
             raise probe.BenchError("unconfirmed return; end tuning series")
         trial["returned_to"] = stopped_position(live)
+        if live.expected_profile is not None:
+            first = live.samples[-1]["operation_id"]
+            trial["return_settled"] = stopped_position(live)
+            if trial["return_settled"] != start or first == live.samples[-1]["operation_id"]:
+                live.pending_write = "tuning return settlement"
+                raise probe.BenchError("tuning return did not settle at the original position")
         if trial["returned_to"] != start:
             raise probe.BenchError("return position differs; end tuning series")
     return trial
@@ -914,20 +946,25 @@ def case_threshold(live, out):
 def refused_write(live, key, value):
     """A setter expected to refuse before any frame, after the setter's own
     fresh reads and facts; the latest operation is taken right around it."""
+    check_setter(live)
     group, _, name = key.partition(".")
     records.use_drive(live.console, live.address, timeout_s=live.timeout)
     records._prerequisites(live.console, setter_step(live, key, value), timeout_s=live.timeout)
     command = "control" if group == "control" else "tuning"
     args = ("set", name, str(value)) if group == "control" else (group, "set", name, str(value))
     latest = live.checked("drv").get("operation_id")
+    live.pending_write = key
     handle = live.console.begin(command, driver_args=args, address=live.address, timeout_s=live.timeout)
     if handle.accepted:
-        terminal = live.console.wait(handle, release=True)
-        return {"accepted": True, "terminal_ok": terminal.get("ok"), "latest_before": latest,
-                "latest_after": live.checked("drv").get("operation_id")}
+        live.snapshots["unexpected_setter"] = live.console.wait(handle, release=True)
+        raise probe.BenchError("unexpected setter acceptance for %s" % key)
     reply = live.console.wait(handle)
-    return {"accepted": False, "result": reply.get("result"), "latest_before": latest,
-            "latest_after": live.checked("drv").get("operation_id")}
+    after = live.checked("drv").get("operation_id")
+    if (reply.get("ok") is not False or reply.get("operation_id") != 0 or reply.get("bus_traffic") is True
+            or type(latest) is not int or after != latest):
+        raise probe.BenchError("setter refusal unconfirmed for %s" % key)
+    live.pending_write = None
+    return {"accepted": False, "result": reply.get("result"), "latest_before": latest, "latest_after": after}
 
 
 def case_closed_loop(live, out):
@@ -968,7 +1005,9 @@ def case_closed_loop(live, out):
 def case_algorithm(live):
     out = {"checks": {}, "writes": {}}
     for value in (1, 2):
-        out["checks"][value] = restore_check(live, "control.algorithm", value)
+        check = out["checks"][value] = restore_check(live, "control.algorithm", value)
+        if check.get("ok") is not True or check.get("admitted") is not False or check.get("reason") != "algorithm_refused":
+            raise probe.BenchError("algorithm refusal not established before the negative trial")
         out["writes"][value] = refused_write(live, "control.algorithm", value)
     out["restore_proof"] = restore_check(live, "control.algorithm", baseline_value(live, "control.algorithm"))
     return out
@@ -1304,11 +1343,25 @@ def verify_trial_settings(restoration):
             step["verify_only"] = True
 
 
+def motion_cases(args):
+    """Only these tuning trials use the selected-axis motion profile."""
+    selected = []
+    for cid in args.cases or ():
+        case = CASES.get(cid)
+        if not case or case.get("y0") and args.address != OWNER:
+            continue
+        if case["kind"] == "gains" and not gain_fields(case, args):
+            continue
+        if case["kind"] in ("baseline", "candidates", "gains", "threshold", "closed-loop") or (
+                cid == "T12" and owner_present(args)):
+            selected.append(cid)
+    return selected
+
+
 def plan(args, baseline, facts_):
     """Scenario-record fields of one control-tuning run, before any port access."""
     address = args.address
     keys = set()
-    motion = False
     for cid in args.cases:
         case = CASES[cid]
         if case.get("y0") and address != OWNER:
@@ -1318,9 +1371,6 @@ def plan(args, baseline, facts_):
             if not fields:
                 continue
             keys.update("%s.%s" % k for k in case["keys"] if k[1] in fields)
-        if case["kind"] in ("baseline", "candidates", "gains", "threshold", "closed-loop") or (
-                cid == "T12" and owner_present(args)):
-            motion = True
         if case.get("key"):
             keys.add(case["key"])
         for key, _ in case.get("keys", ()) if case["kind"] == "candidates" else ():
@@ -1336,7 +1386,7 @@ def plan(args, baseline, facts_):
         if address == OWNER and (case.get("y0") or case["kind"] in ("baseline", "closed-loop")):
             keys.add("io.y0")
     write_list = [{"drive": address, "key": k, "index": None, "candidate": None} for k in sorted(keys)]
-    if motion:
+    if motion_cases(args):
         write_list += [{"drive": address, "key": k, "index": None, "candidate": None}
                        for k in ("profile.acceleration", "profile.deceleration", "profile.speed", "profile.target")]
     restoration = records.restoration_plan(baseline, write_list, args.image_level, facts_)

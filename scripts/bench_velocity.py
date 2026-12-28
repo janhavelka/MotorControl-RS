@@ -366,7 +366,7 @@ def require_settled(live):
         raise probe.BenchError("unconfirmed %s; no further writes" % live.pending_write)
 
 
-def write_field(live, key, value, index=None, mappings=None, *, receipt=None, expected_prior=None):
+def write_field(live, key, value, index=None, mappings=None, *, receipt=None, expected_prior=None, binding=None):
     """One ordinary write with its planned facts (and stated mappings), read back."""
     require_settled(live)
     address = live.address
@@ -381,7 +381,10 @@ def write_field(live, key, value, index=None, mappings=None, *, receipt=None, ex
         step["input_mapping"] = "recorded"  # CONFIGURE/SEGMENT records with the dead-man X3 inverted.
     command, kwargs, text = records.write_call({"key": key, "index": index}, value, address)
     step["write"] = {"command": command, "kwargs": kwargs, "text": text}
-    records.use_drive(live.console, address, timeout_s=live.timeout)
+    if binding:
+        records.check_selection(live.checked("wiring"), binding)
+    else:
+        records.use_drive(live.console, address, timeout_s=live.timeout)
 
     def check_prior(reads):
         group = reads.get("io" if step["read"] == "io" else "group") or {}
@@ -402,7 +405,7 @@ def write_field(live, key, value, index=None, mappings=None, *, receipt=None, ex
         live.run.field(entry, baseline=step["baseline"], uncertain=True, restored=False, ending=None,
                        reason="start-speed write unconfirmed; qualification unconfirmed")
     try:
-        outcome = records.apply_write(live.console, step, timeout_s=live.timeout,
+        outcome = records.apply_write(live.console, step, timeout_s=live.timeout, binding=binding,
                                       check=check_prior if expected_prior is not None else None)
     except records.PrerequisiteError:
         if tracked and key != "profile.start-speed":
@@ -412,7 +415,14 @@ def write_field(live, key, value, index=None, mappings=None, *, receipt=None, ex
         reply = outcome["reply"]
         receipt.update(operation_id=reply.get("operation_id"), exact_restore_source=reply.get("exact_restore_source"))
     live.run.field(entry, baseline=step["baseline"])
-    ending, _ = records.readback(live.console, step, timeout_s=live.timeout)
+    if binding:
+        records.read_binding(outcome["reply"], address, binding)
+    ending, read = records.readback(live.console, step, timeout_s=live.timeout)
+    if binding:
+        reply = read.get("reply") or {}
+        records.read_binding(reply, address, binding)
+        if reply["operation_id"] <= outcome["reply"]["operation_id"]:
+            raise probe.BenchError("stale setting readback on drive %d" % address)
     live.events.append({"command": text, "ok": outcome["written"], "readback": ending})
     if outcome["uncertain"] or not outcome["written"] or ending != value:
         live.run.field(entry, uncertain=outcome["uncertain"] or ending != value,

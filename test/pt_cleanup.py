@@ -92,7 +92,7 @@ class DriveConsole:
             raw[probe.IO_FIELDS.index(name[3:])] = value
         elif name == "drive.position-mode":
             raw["raw"][6] = value
-        elif name.endswith(".speed"):
+        elif name.endswith(".speed") or name == "records.start":
             raw[0] = value
         else:
             assert name == "records.position.target"
@@ -232,6 +232,38 @@ class CleanupTest(unittest.TestCase):
         self.assertTrue(field["uncertain"])
         self.assertFalse(field["restored"])
         self.assertTrue(self.run.hold_selection)
+
+    def test_shared_start_needs_its_own_slot_inverse(self):
+        self.start(4)
+        live = pt.Live(self.console, self.run, self.baseline, self.args, 5)
+        with pt.case_scope(live, "P1", {}, [4]):
+            with self.assertRaises(probe.BenchError):
+                pt.write_field(live, 4, "records.start", 60, index=2)
+        self.assertFalse(self.console.writes)
+
+    def test_p7_shared_start_round_trip_and_lost_ack(self):
+        for slot in range(2, 9):
+            for lost in (False, True):
+                with self.subTest(slot=slot, lost=lost):
+                    self.start(4)
+                    scenario = self.run.scenario
+                    fields = scenario["write_list"]
+                    fields.append(dict(drive=4, key="records.start", index=slot, candidate=60))
+                    scenario["restoration_plan"] = records.restoration_plan(self.baseline, fields, "21", scenario["facts"])
+                    live = pt.Live(self.console, self.run, self.baseline, self.args, 5)
+                    if lost:
+                        self.console.write_error = lambda event, reply: reply.update(ok=False, uncertain=True)
+                    with ExitStack() as stack:
+                        if lost:
+                            stack.enter_context(self.assertRaises(probe.BenchError))
+                        # Exercise the existing table owner, without registering a live P7 trial.
+                        with pt.case_scope(live, "P1", {}, [4]):
+                            pt.write_field(live, 4, "records.start", 60, index=slot)
+                            pt.write_field(live, 4, "records.start", 180, index=slot)
+                    expected = [60] if lost else [60, 180, 0]
+                    self.assertEqual(self.console.writes, [(4, "records.start", slot, v) for v in expected])
+                    self.assertEqual(self.run.hold_selection, lost)
+                    self.assertEqual(self.console.drives[4]["segment.start.1"][0], 0)
 
     def test_selected_record_read_is_current_and_bound_before_arm(self):
         for member in pt.DRIVES:

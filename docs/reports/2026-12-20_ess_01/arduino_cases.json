@@ -9280,10 +9280,10 @@
    "exclusion": "Need listed half-pin candidate at raw 3 with original D7 restore. Holding current requires measurement"
   },
   "control_settings_update:ControlAlgorithm.OPEN_LOOP": {
-   "exclusion": "Example refuses. Need qualified current ceiling, percentage basis and compatible algorithm before a changed value"
+   "exclusion": "T11 refusal only. Need qualified current ceiling, percentage basis and compatible algorithm before a changed value"
   },
   "control_settings_update:ControlAlgorithm.ALGORITHM_1": {
-   "exclusion": "Example refuses. Need qualified current ceiling, percentage basis and compatible algorithm before a changed value"
+   "exclusion": "T11 refusal only. Need qualified current ceiling, percentage basis and compatible algorithm before a changed value"
   },
   "control_settings_update:control set": {
    "exclusion": "Example refuses. Need qualified current ceiling, percentage basis and compatible algorithm before a changed value"
@@ -11949,7 +11949,7 @@
    "case": "pt-segments P2r"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P7": {
-   "exclusion": "Need paired 0 and positive start speeds on slots 2-8, separated drive 4 Y0 timing intervals and exact restore"
+   "exclusion": "G0 slot inverses and timing controls only. Need drive 4 activation and minimum, read-only slot 1, matched START 0/60/180 on 2-8, separated Y0 intervals and exact restore"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P11": {
    "case": "pt-segments P11"
@@ -12600,10 +12600,10 @@
    "exclusion": "Refuse a flagged stationary baseline and fault on each new overtravel bit before ON. Native guards only. No drive-decided start"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P4": {
-   "exclusion": "No timed late selector route. Keep 60 ms setup and hold through pulse plus 50 ms. Need bounded travel for either selection"
+   "exclusion": "G0 timing bounds only. Need stable and changed PIN2 trials before arm, 60 ms setup, hold through pulse plus 50 ms, bounded travel and contact timing"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P6": {
-   "exclusion": "No second trigger on an active arm. Need bounded retrigger during observed motion and independent stop"
+   "exclusion": "One pulse per arm. G0 second edge simulated only. No admitted retrigger during observed motion with independent stop"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P3": {
    "case": "pt-segments P1 P3"

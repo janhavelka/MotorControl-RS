@@ -323,6 +323,10 @@ class SoakCleanupTests(unittest.TestCase):
         args = soak.arguments(["--run-dir", folder.name, "--firmware", __file__, "--commit", "offline",
                                "--relay-used", "relay1=0,relay2=0", "--only", name, "--cases", "1"])
         baseline = soak.records.load_baseline()
+        for layout in soak.position_layouts([name]):
+            args.group_relations = {4: dict(POSITION_RELATION, input_functions=list(layout))}
+        if name == "pt_trigger":
+            args.pt_relations = {4: dict(POSITION_RELATION, input_functions=list(soak.pt.LAYOUT.values()))}
         record = soak.scenario_record(args, {}, baseline)
         live = soak.multi.Live(soak._Run(json.loads(json.dumps(record)), Mock()), baseline, args)
         live.console = console = Fixture()
@@ -330,6 +334,7 @@ class SoakCleanupTests(unittest.TestCase):
         live.edges = lambda: ([dict(at_us=console.session["source"]["on_us"] + 1, active=False)], [])
         vlive = soak.velocity.Live(console, live.run, baseline, soak.drive_args(args, 2), args.timeout)
         ptlive = soak.pt.Live(console, live.run, baseline, soak.drive_args(args, 1), args.timeout)
+        ptlive.facts = record["facts"]
         runner = soak.Soak(live, vlive, args, Path(folder.name), ptlive)
         runner.velocity_plans = {a: soak.records.restoration_plan(
             baseline, [e for e in record["write_list"] if e["drive"] == a and soak.records.snapshot_route(e["key"])],
@@ -686,6 +691,7 @@ class SoakCleanupTests(unittest.TestCase):
 
     def test_named_mixes_refuse_before_setup_and_repeated_selected_requalifies(self):
         runner, console = self.fixture("start_relative")
+        runner.args.group_relations = None
         with self.assertRaisesRegex(soak.probe.BenchError, "mixed position"):
             soak.group_preflight(console, list(soak.CASES), 5, runner.args)
         runner.args.cases = 2
@@ -725,8 +731,11 @@ class SoakCleanupTests(unittest.TestCase):
                                                                           "session": {"verdict": "PASS"}}), \
                     patch("builtins.print"):
                 path = Path(root) / "2026-12-27_wb20_offline"
+                source = Path(root) / "synthetic.json"
+                source.write_text(json.dumps([dict(POSITION_RELATION, input_functions=[7, 2, 3, 0])]), encoding="utf-8")
+                evidence = [] if fault == "revoked" else ["--group-relations", str(source)]
                 code = soak.main(["--run-dir", str(path), "--firmware", __file__, "--commit", "offline",
-                                  "--relay-used", "relay1=0,relay2=0", "--only", "start_relative", "--cases", "1"])
+                                  "--relay-used", "relay1=0,relay2=0", "--only", "start_relative", "--cases", "1", *evidence])
                 summary = json.loads((path / "soak.json").read_text())
                 self.assertEqual(code, 3 if fault else 0, summary)
                 self.assertEqual(summary["completed"], int(not fault))

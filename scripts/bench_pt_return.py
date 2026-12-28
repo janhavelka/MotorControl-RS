@@ -45,7 +45,8 @@ def pin_profile(live, address, inputs, returning, max_rpm):
     live.profile_unsettled = False
     facts = live.facts[str(address)]
     relation = facts.get("position_relation")
-    required = profile.get("start_speed_relation_required") is not False or facts.get("position_relation_required")
+    required = (records.needs_activation(address, expected[0]) or profile.get("start_speed_relation_required") is not False
+                or facts.get("position_relation_required"))
     if returning:
         if relation is None:
             if required or expected[0] > max_rpm:

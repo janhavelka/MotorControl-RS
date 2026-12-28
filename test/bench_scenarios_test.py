@@ -2486,6 +2486,37 @@ class PositionEvidenceTest(unittest.TestCase):
         relation = dict(POSITION_RELATION)
         relation.pop("activation_evidence", None)
         self.assertFalse(scenarios.position.matches(relation, 4, 30, relation["config"], relation["input_functions"]))
+        args = scenarios.arguments(['--scenario', 'velocity-jog-pv', '--firmware', __file__, '--plan-only',
+                                    '--image-level', '21', '--address', '4', '--cases', 'V1'])
+        for source in (relation, POSITION_RELATION):
+            args.v1_restore_relation = source
+            plan = scenarios.folder_plan(args, fakes.BASELINE)
+            self.assertEqual(plan['restoration_plan']['admissible'], source == POSITION_RELATION)
+
+    def test_tuning_evidence_through_argument_parser(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'source.json'
+            path.write_text(json.dumps(POSITION_RELATION), encoding='utf-8')
+            argv = ['--scenario', 'control-tuning', '--firmware', __file__, '--plan-only', '--image-level', '21',
+                    '--address', '4', '--position-relation', str(path), '--cases']
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                scenarios.arguments(argv + ['T11'])
+            for case in ('B', 'T1', 'T3', 'T5', 'T9'):
+                with self.subTest(case=case):
+                    args = scenarios.arguments(argv + [case])
+                    plan = scenarios.folder_plan(args, fakes.BASELINE)
+                    self.assertTrue(plan['restoration_plan']['admissible'])
+                    self.assertEqual(plan['facts']['4']['position_relation'], POSITION_RELATION)
+
+    def test_startup_policy_cannot_supply_drive_four_evidence(self):
+        args = self.args(case='L3')
+        plan = scenarios.folder_plan(args, fakes.BASELINE)
+        console = PositionBench()
+        console.required = False
+        live = Mock(console=console, baseline=fakes.BASELINE, facts=plan['facts'], snapshots={}, timeout=5)
+        with self.assertRaisesRegex(probe.BenchError, 'independent evidence'):
+            scenarios.position.preflight(live, 4, dict(start_speed_relation_required=False, current=console.original))
+        live.checked.assert_not_called()
 
     def test_tuning_motion_plan_needs_minimum_and_activation(self):
         args = scenarios.arguments(['--scenario', 'control-tuning', '--firmware', str(ROOT / 'README.md'),
@@ -2999,11 +3030,15 @@ class PositionEvidenceTest(unittest.TestCase):
         self.assertEqual([n for n, _ in live.console.calls[-3:]], ['io', 'read-config', 'read-state'])
 
     def test_planned_soft_limit_exit_keeps_the_restore_source(self):
+        # Exercise the unchanged startup policy with a synthetic word outside the drive 4 hold.
+        baseline = copy.deepcopy(fakes.BASELINE)
+        baseline["drives"]["4"]["reads"]["motion-profile"]["raw"][0] = 31
         args = self.args(case='S2', extra_args=('S7',))
-        plan = scenarios.folder_plan(args, fakes.BASELINE)
+        plan = scenarios.folder_plan(args, baseline)
         console = PositionBench()
+        console.settings[4]['motion-profile'][0] = console.original[0] = 31
         console.required = False
-        live = limits.Live(console, Mock(), fakes.BASELINE, args, plan['facts'], 3, 'S2')
+        live = limits.Live(console, Mock(), baseline, args, plan['facts'], 3, 'S2')
         scenarios._pin_action_profile(live, plan['restoration_plan'])
         pin = copy.deepcopy(live.snapshots['action_profile'])
         console.settings[4]['config']['soft_limit_enable'] = 1
