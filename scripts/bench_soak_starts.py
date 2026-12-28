@@ -79,33 +79,17 @@ def stop_results(trial, grouped):
     """Match the terminal observer to the actual stop. X3 has no serial stop ID."""
     session = trial.get("session") or {}
     members = session.get("members") or []
+    if grouped:
+        return starts.matched_group_stop(trial) and all(pt.observed_run(m["result"], "stopped") for m in members)
     if (session.get("phase") != "done" or not trial.get("session_id")
             or session.get("operation_id") != trial["session_id"]
-            or [m.get("address") for m in members] != (list(DRIVES) if grouped else [OWNER])):
+            or [m.get("address") for m in members] != [OWNER]):
         return False
-    if grouped:
-        terminal = trial.get("stop_terminal")
-        if not stops.stop_confirmed(terminal, DRIVES) or terminal.get("stop_policy") != trial.get("policy"):
-            return False
-        ids = {m["address"]: m["operation_id"] for m in terminal["members"]}
-    for member in members:
-        result = member.get("result") or {}
-        if result.get("known") is not True or not pt.observed_run(result, "stopped" if grouped else "attributed"):
-            return False
-        if grouped:
-            operation = ids[member["address"]]
-            if (member.get("stop_id") != operation or member.get("stop_result") != "confirmed"
-                    or result.get("stop_id") != operation or result.get("stop_requested") is not True
-                    or result.get("stopped_after_stop") is not True):
-                return False
-        else:
-            pulse = (trial.get("stop_pulse") or {}).get("on_us")
-            seen, completed = result.get("stop_input_us"), result.get("completed_us")
-            if (result.get("stop_input_observed") is not True
-                    or any(type(t) is not int for t in (pulse, seen, completed))
-                    or not 0 < pulse <= seen <= completed):
-                return False
-    return True
+    result = members[0].get("result") or {}
+    pulse = (trial.get("stop_pulse") or {}).get("on_us")
+    seen, completed = result.get("stop_input_us"), result.get("completed_us")
+    return (result.get("known") is True and pt.observed_run(result) and result.get("stop_input_observed") is True
+            and all(type(t) is int for t in (pulse, seen, completed)) and 0 < pulse <= seen <= completed)
 
 
 class StartCase:

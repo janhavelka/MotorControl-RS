@@ -3845,13 +3845,33 @@ class WiredBench09MinorTest(unittest.TestCase):
             with self.subTest(bad=bad), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 self.args(*bad)
 
+    @staticmethod
+    def shared_trial(value, endpoint, released=True):
+        bases = {a: 900 - value for a in starts.DRIVES}
+        armed = [dict(address=a, baseline_position=base, expected_endpoint=900) for a, base in bases.items()]
+        results = {a: dict(_result(endpoint if a == 4 else value, value), position_known=True) for a in starts.DRIVES}
+        session = _session(results)
+        reference = dict(positions=bases, start_read=dict(binding_generation=5, host_serial=dict(generation=1)))
+        return dict(session_id=300, session=session, value=value, reference=reference, armed=dict(members=armed),
+                    analysis=starts.start_trial(session, []), finish={'release': released})
+
+    @staticmethod
+    def shared_live(drift=False, offset=0):
+        ids = iter(range(301, 400))
+        counts = {a: 0 for a in starts.DRIVES}
+        def read(a):
+            counts[a] += 1
+            p = 902 if drift and counts[a] == 2 else 900 + offset
+            return dict(address=a, target=a, binding=5, serial=1, operation_id=next(ids),
+                        alarm=0, motion=0, speed=0, position_words=[0, p if a == 4 else 900])
+        return SimpleNamespace(read_state=read)
+
     def test_group_start_passes_the_case_poll_interval(self):
         calls = []
         def trial(live, form, value, width, *, group, poll_ms, settle):
             calls.append((form, value, group, poll_ms, settle))
-            results = {a: _result(value, value) for a in starts.DRIVES}
-            return dict(session_id=300, analysis=starts.start_trial(_session(results), []), finish={'release': True})
-        live = SimpleNamespace(read_state=lambda a: dict(address=a, alarm=0, motion=0, speed=0, position_words=[0, 900]))
+            return self.shared_trial(value, value)
+        live = self.shared_live()
         with patch.object(starts, 'armed_trial', side_effect=trial):
             out = starts.run_group_start(live, dict(starts.CASES['B1p'], runs=2))
             starts.run_group_start(live, dict(starts.CASES['B1'], runs=1))
@@ -3862,16 +3882,8 @@ class WiredBench09MinorTest(unittest.TestCase):
     def test_group_start_blocks_return_on_a_failed_member_or_unsettled_motion(self):
         for endpoint, drift, released in ((1991, False, True), (2000, True, True), (2000, False, False)):
             with self.subTest(endpoint=endpoint, drift=drift, released=released):
-                counts = {a: 0 for a in starts.DRIVES}
-
-                def read(a):
-                    counts[a] += 1
-                    p = 902 if drift and a == 4 and counts[a] == 2 else 900
-                    return dict(address=a, alarm=0, motion=0, speed=0, position_words=[0, p])
-
-                live = SimpleNamespace(read_state=read)
-                results = {a: _result(endpoint if a == 4 else 2000, 2000) for a in starts.DRIVES}
-                trial = dict(session_id=300, analysis=starts.start_trial(_session(results), []), finish={'release': released})
+                live = self.shared_live(drift=drift)
+                trial = self.shared_trial(2000, endpoint, released)
                 with patch.object(starts, 'armed_trial', return_value=trial) as arm, \
                         patch.object(starts.bench_group, 'fast_stop', return_value={'ok': True}) as stop:
                     out = starts.run_group_start(live, dict(starts.CASES['B1'], runs=2))
@@ -3882,6 +3894,18 @@ class WiredBench09MinorTest(unittest.TestCase):
                 if drift:
                     self.assertEqual(trial['settling'][4]['first']['position_words'], [0, 900])
                     self.assertEqual(trial['settling'][4]['position_words'], [0, 902])
+
+    def test_shared_start_checks_settled_endpoint_before_next_pulse(self):
+        for offset, tolerance, allowed in ((-9, 0, False), (1, 0, False), (2, 2, True), (3, 2, False)):
+            with self.subTest(offset=offset, tolerance=tolerance), patch.object(
+                    starts, 'armed_trial', side_effect=[self.shared_trial(v, v) for v in (2000, -2000)]) as arm:
+                out = starts.run_group_start(self.shared_live(offset=offset), dict(starts.CASES['B1'], runs=2,
+                                                                                 tolerance=tolerance))
+                self.assertEqual(arm.call_count, 2 if allowed else 1)
+                self.assertEqual(out['trials'][0]['settled_errors'], {1: 0, 2: 0, 4: offset})
+                self.assertEqual(bool(out['continuation_blocked']), not allowed)
+                if not allowed:
+                    self.assertEqual(starts.case_verdicts('B1', out, None, tolerance)['drive-reported'][0], 'FAIL')
 
     def test_b1p_verdict_reports_the_achieved_spacing(self):
         edges = [{'at_us': 1_014_000, 'active': False}]

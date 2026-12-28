@@ -208,7 +208,7 @@ class LoopTests(unittest.TestCase):
                                       effective_native=soak.multi.LONG[a], stage_execution="acknowledged", stage_readback="match")
                                  for a in soak.DRIVES])
         first = dict(label="first", mode="staged", accepted=True, ok=False, start=origins, end=moved, state="failed", terminal=terminal,
-                     stop=stop, stop_id=10, settling=soak.multi.stopped_states(live), stop_problems=[])
+                     stop=stop, stop_id=10, stop_policy="fast", settling=soak.multi.stopped_states(live), stop_problems=[])
         back = dict(label="return", mode="staged", accepted=True, ok=True, start=moved, end=origins,
                     settling=soak.multi.stopped_states(live),
                     terminal=dict(binding, operation_id=21,

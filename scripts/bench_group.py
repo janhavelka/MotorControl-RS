@@ -143,6 +143,48 @@ def check(live, addresses=DRIVES):
     live.snapshots["member_relations"] = receipts
 
 
+def stale_members(reply: dict) -> list:
+    """Members whose own read succeeded but whose state the application did not keep as current."""
+    return [m["address"] for m in reply.get("members", [])
+            if m.get("read_state") == "succeeded" and m.get("status") == "OK" and not m.get("state_known")]
+
+
+def same_declaration(reply, receipt):
+    return (reply.get("declaration") == receipt["declaration"]
+            and reply.get("binding_generation") == receipt["binding_generation"]
+            and (reply.get("host_serial") or {}).get("generation") == receipt["serial_generation"])
+
+
+def group_state(live, drives=DRIVES, *, after=0):
+    """Require checked positions for exactly the declared members."""
+    reply = live.call("group-read-state", timeout_s=max(live.timeout, 10))
+    members = reply.get("members") or []
+    receipts = live.snapshots.get("member_relations", {})
+    after = max(after, live.snapshots.get("last_group_read_id", 0))
+    ids = [after, reply.get("operation_id", 0)] + [m.get("operation_id", 0) for m in members]
+    if not reply.get("ok") and stale_members(reply):
+        live.detail.setdefault("stale_reads", []).append({"after": live.detail.get("last_label"), "members": stale_members(reply),
+                                                          "reply": reply})
+    if (reply.get("ok") is not True or [m["address"] for m in members] != list(drives)
+            or any(type(n) is not int for n in ids) or any(left >= right for left, right in zip(ids, ids[1:]))
+            or any(not same_declaration(reply, r) for r in receipts.values())
+            or any(m.get("read_state") != "succeeded" or m.get("status") != "OK"
+                   or m.get("state_known") is not True or m.get("position_known") is not True for m in members)):
+        live.snapshots.pop("member_relations", None)
+        live.detail["failed_group_state"] = reply
+        raise probe.BenchError("group-read-state lacks checked positions for %s: %s" % (list(drives), [
+            (m["address"], m.get("read_state"), m.get("state_known"), m.get("position_known")) for m in members]))
+    live.snapshots["last_group_read_id"] = ids[-1]
+    return reply, {m["address"]: signed_position(m["raw_position"]) for m in members}
+
+
+def signed_position(raw: int) -> int:
+    """The raw 32-bit feedback word as the signed position the reference and
+    origin take (a caller fact). Unsigned, drive 2 at -225624 gave an origin
+    of 4294741672 and every absolute plan was refused invalid (16 December)."""
+    return raw - (1 << 32) if raw & 0x80000000 else raw
+
+
 def _refused_before_tx(reply):
     return (reply.get("ok") is False and reply.get("result") in probe.ADMISSION_FAILURES
             and reply.get("execution") in (None, "not_transmitted") and not records._uncertain(reply))

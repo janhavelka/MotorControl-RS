@@ -25,6 +25,8 @@ class Fixture(ReturnBench):
         self.group = DeclarationConsole()
         self.group.required = set()
         self.position = dict.fromkeys(soak.DRIVES, 100)
+        for address, position in self.position.items():
+            self.state[address]["position"] = position_words(position)
         self.plans = []
         self.after_stage = False
         self.stop_id = 0
@@ -202,7 +204,10 @@ class Fixture(ReturnBench):
                 self.plans[-1][int(host[0])] = (host[1], int(host[2]))
             reply = self.group.command(name, host_args=host)
             if name == "group-read-state":
+                reply.update(operation_id=self._next(), host_serial=dict(generation=self.serial))
                 for m in reply["members"]:
+                    m["operation_id"] = self._next()
+                    self.group.state_ids[m["address"]] = m["operation_id"]
                     m["raw_position"] = self.position[m["address"]] & 0xffffffff
             if name.startswith("group-start-speed"):
                 reply["serial_generation"] = self.serial
@@ -267,6 +272,10 @@ class Fixture(ReturnBench):
                                 source=dict(on_us=self.now_us, off_us=self.now_us + 50))
             for member in self.session["members"]:
                 delta = member["expected_displacement"] or member["expected_endpoint"] - member["baseline_position"]
+                if len(self.session["members"]) == 3:
+                    address = member["address"]
+                    self.position[address] = member["baseline_position"] + (100 if delta == 3000 else delta)
+                    self.state[address]["position"] = position_words(self.position[address])
                 outcome = self.fault if self.fault in ("transport_error", "deadline", "cancelled") else "attributed"
                 member["result"] = dict(known=True, outcome=outcome, further="none_seen", state="succeeded",
                                         completion="finite_stopped", execution="observed", start="observed",
@@ -486,6 +495,34 @@ class SoakCleanupTests(unittest.TestCase):
                 stops = [kw["host_args"][0] for cmd, kw in console.calls if cmd == "group-stop"]
                 self.assertEqual(stops, ["fast"] if name == "start_group" else ["normal", "fast"])
                 self.assertEqual(runner.summary()["counts"], {name: 1})
+                record = json.loads((runner.folder / "cases.jsonl").read_text())
+                self.assertEqual(len(record["shared_trials"]), len(stops))
+                for trial in record["shared_trials"]:
+                    for address in soak.DRIVES:
+                        settled = trial["settling"][str(address)]
+                        self.assertTrue(settled["settled"])
+                        self.assertLess(settled["previous"]["operation_id"], settled["operation_id"])
+                        self.assertEqual(settled["address"], address)
+
+    def test_interrupted_arm_drift_blocks_next_policy_without_repeating_stop(self):
+        runner, console = self.fixture("group_stop_armed")
+        original = console._command
+        samples = []
+
+        def drift(name, address, host, driver, kwargs):
+            if name == "read-state" and address == 2 and console.stop_id:
+                samples.append(902 if samples else 900)
+                console.state[2]["position"] = position_words(samples[-1])
+            return original(name, address, host, driver, kwargs)
+
+        with patch.object(console, "_command", drift), patch.dict(soak.starts.CASES["B2"], stop_at_s=0):
+            self.assertEqual(runner.loop(), 3)
+        self.assertEqual([cmd for cmd, _ in console.calls if cmd in ("arm-trigger", "group-stop", "stop")],
+                         ["arm-trigger", "group-stop"])
+        self.assertFalse(console.inverse)
+        trial = json.loads((runner.folder / "cases.jsonl").read_text())["shared_trials"][0]
+        self.assertEqual(trial["settling"]["2"]["reason"], "position drift")
+        self.assertEqual(trial["stop_terminal"]["stop_policy"], "normal")
 
     def test_serial_group_plans_pin_and_restore_each_member(self):
         for name, (family, _, _) in soak.CASES.items():

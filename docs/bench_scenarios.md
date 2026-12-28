@@ -579,14 +579,20 @@ selection and fails the segment. Reconcile from retained evidence
 before a new session.
 
 The [multi-drive follow-up](reports/2026-12-27_offline_followup.md#multiple-drives)
-also covers wired 19 G1–G4 and the separate R1 run. R1 checks both the
-post-group snapshot and the original profile before selecting another
-drive. A verified profile does not renew revoked start-speed evidence.
+also covers wired 19 G1–G4 and the separate R1 run. Bind each reference
+to that member's latest motion and feedback read. For R1 check the full
+six words after the one-member +500 move before moving the selected drive.
+Verify that snapshot and the original profile separately before selecting
+another drive. A verified profile does not renew revoked start-speed evidence.
 Use the [stage 11 controls](reports/2026-12-28_ess_11.md#offline-controls-and-changes)
-for the separate move and stop terminals. For G3, R1, serial K1 and B1,
-retain the first and last state samples per member. Require two consecutive
-RUNNING-clear, zero-speed samples and at most one count of settling. End
-the case after a failed stop, failed settling or an unexpected refusal.
+for the separate move and stop terminals. Match the requested stop policy,
+binding and operation IDs. Retain the first and last samples for each
+drive. Require two consecutive, distinct reads after the operation on
+the same binding, RUNNING clear, zero speed and at most one count of
+settling. For shared B1/B1p check each settled endpoint against its own
+baseline plus the requested change. Standalone trials require an exact
+match. K1 keeps its two-count tolerance. End the case on a failed stop,
+failed settling, endpoint mismatch or unexpected refusal.
 The [recorded spreads](reports/2026-12-28_ess_11.md#retained-physical-results)
 apply to three bench drives. The application stores up to 15 members.
 

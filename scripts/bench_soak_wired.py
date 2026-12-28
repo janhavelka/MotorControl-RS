@@ -455,6 +455,7 @@ class Soak:
                 live.record["declarations"] = declarations
 
     def run_start(self, name, cid):
+        self.live.interrupt_detail = {}
         guard = self.live.start_guard = inputs.StartCase(self.live, cid)
         guard.begin()
         for address, pin in self.live.detail["profiles"].items():
@@ -814,6 +815,12 @@ class Soak:
                  "credited": not problems and not error, "problems": problems, "error": error,
                  "verdicts": (detail or {}).get("verdicts"),
                  "evidence_bytes": getattr(budget, "bytes", None), "evidence_records": getattr(budget, "records", None)}
+        if name in ("start_group", "group_stop_armed"):
+            trials = (detail or self.live.interrupt_detail).get("trials", [])
+            entry["shared_trials"] = [{k: t[k] for k in (
+                "session_id", "reference", "trigger", "analysis", "stop_terminal", "settling", "settling_error",
+                "fallback_stop", "fallback_settling", "settled_errors", "endpoint_problem", "refused", "finish"
+            ) if k in t} for t in trials]
         for key in ("pt_case", "start_case", "profiles", "group_declarations", "standstill", "layout",
                     "last_trial", "velocity_case", "prepared_stop_errors", "outputs_off", "group_trials", "stopped_before_restore"):
             if key in self.live.detail:

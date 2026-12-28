@@ -114,7 +114,7 @@ def moving(s: dict) -> bool:
     return running(s) or bool(s["speed"])
 
 
-SETTLE_COUNTS = 1  # Wired bench 20 H: one feedback count after 0.2?0.45 s.
+SETTLE_COUNTS = 1  # Wired bench 20 H recorded one count of settling.
 STOP_SETTLE_S = 2.0
 
 
@@ -138,7 +138,19 @@ def is_settled(state, address) -> bool:
     return bool(state and state.get("address") == address and state.get("settled") is True and _stable_pair(state))
 
 
-def stopped_states(live, limit_s=STOP_SETTLE_S, *, drives=DRIVES) -> dict:
+def last_operation(reply):
+    """Include child operations of a retained group result."""
+    return max([reply.get("operation_id", 0)] + [m["operation_id"] for m in reply.get("members", [])])
+
+
+def current_sample(sample, address, after, binding, serial):
+    return bool(sample and sample.get("address") == sample.get("target") == address
+                and type(sample.get("operation_id")) is int and sample["operation_id"] > after
+                and type(binding) is int and binding > 0 and sample.get("binding") == binding
+                and type(serial) is int and serial > 0 and sample.get("serial") == serial)
+
+
+def stopped_states(live, limit_s=STOP_SETTLE_S, *, drives=DRIVES, after=0, binding=None, serial=None) -> dict:
     """Member states after a stop or a completed plan, each member judged on
     its own reads, at most ``limit_s``. The speed word lags: with RUNNING clear
     it can stay nonzero, decaying or held, for about 260 ms while the position
@@ -164,9 +176,16 @@ def stopped_states(live, limit_s=STOP_SETTLE_S, *, drives=DRIVES) -> dict:
             if not s or position(s) is None:
                 state["reason"] = "missing state or position"
                 return states
-            if (s.get("address") != a or s.get("alarm") != 0
-                    or s.get("motion", ALARM) & (ALARM | RELEASED)):
-                state["reason"] = "wrong member, alarm or released"
+            if binding is None:
+                binding = s.get("binding")
+            if serial is None:
+                serial = s.get("serial")
+            if not current_sample(s, a, after, binding, serial):
+                state["reason"] = "stale or unbound state"
+                return states
+            after = s["operation_id"]
+            if s.get("alarm") != 0 or s.get("motion", ALARM) & (ALARM | RELEASED):
+                state["reason"] = "alarm or released"
                 return states
             if not _near(position(s), position(first[a])):
                 state["reason"] = "position drift"

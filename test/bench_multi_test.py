@@ -1,5 +1,6 @@
 """Wired bench 19 harness: pure checks, case selection and the scenario record.
 Runs without pyserial: the module must import it only where a port opens."""
+import itertools
 import sys
 import types
 import unittest
@@ -13,9 +14,16 @@ import bench_records as records  # noqa: E402
 from bench_session import verify_restoration  # noqa: E402
 
 
+def sample(address, operation, position):
+    return dict(address=address, target=address, operation_id=operation, binding=5, serial=1,
+                motion=0, speed=0, alarm=0, position_words=[0, position])
+
+
 def group_stop():
-    return dict(ok=True, state="succeeded", count=len(multi.DRIVES),
-                members=[dict(address=a, completion="observed", outcome="observed", execution="acknowledged",
+    return dict(ok=True, state="succeeded", count=len(multi.DRIVES), declaration=4, binding_generation=5,
+                host_serial={"generation": 1}, group_kind="stop", operation_id=10, stop_policy="normal",
+                members=[dict(address=a, operation_id=10+a, admission="admitted",
+                              completion="observed", outcome="observed", execution="acknowledged",
                               uncertain=False, state="succeeded") for a in multi.DRIVES])
 
 
@@ -208,11 +216,11 @@ class MultiTests(unittest.TestCase):
 
     def test_stop_evidence_gates_later_plans(self):
         stop = group_stop()
-        sample = {"motion": 0, "speed": 0, "position_words": [0, 500]}
-        still = multi.stopped_states(types.SimpleNamespace(read_state=lambda a: dict(sample, address=a, alarm=0)))
+        ids = itertools.count(15)
+        still = multi.stopped_states(types.SimpleNamespace(read_state=lambda a: sample(a, next(ids), 500)))
         start, end = {1: 0, 2: 0, 4: 0}, {1: 1500, 2: -1500, 4: 1500}
         self.assertEqual(multi.stop_problems(stop, still, start, end), [])
-        self.assertTrue(multi.stop_problems(stop, {a: sample for a in multi.DRIVES}, start, end))
+        self.assertTrue(multi.stop_problems(stop, {a: sample(a, 15, 500) for a in multi.DRIVES}, start, end))
         failed = dict(stop, ok=False, state="failed", members=[dict(m, completion="not_observed") for m in stop["members"]])
         self.assertTrue(multi.stop_problems(failed, still, start, end))                       # failed stop
         self.assertTrue(multi.stop_problems(stop, still, start, {1: 1500, 2: 0, 4: 1500}))  # unmoved member
@@ -457,6 +465,8 @@ class DeclarationConsole(ProfileConsole):
         self.required = {4}
         self.functions = [1, 2, 3, 0]
         self.now = 20000
+        self.read_id = 6
+        self.state_ids = {}
 
     def evidence(self, address, rpm=47, functions=None):
         raw = self.live.baseline["drives"][str(address)]["reads"]["config"]["raw"]
@@ -505,13 +515,39 @@ class DeclarationConsole(ProfileConsole):
                 row.update(qualified_us=self.now, minimum_rpm=int(tokens[-1]), start_speed_relation_valid=True,
                            start_speed_relation_required=True)
             return dict(row, now_us=self.now) | self.faults.get(a, {})
+        if name == "group-read-state":
+            self.read_id += 4
+            self.state_ids = {a: self.read_id + 1 + i for i, a in enumerate(self.members)}
         return dict(ok=True, declaration=self.declaration, binding_generation=self.binding,
-                    members=[dict(address=a, raw_position=100, state_known=True, position_known=True,
-                                  raw_alarm=0, raw_motion=0, configuration_generation=5,
-                                  configuration_operation_id=5, motion_operation_id=7) for a in self.members])
+                    operation_id=self.read_id, host_serial={"generation": 1},
+                    members=[dict(address=a, operation_id=self.state_ids.get(a), raw_position=100, state_known=True, position_known=True,
+                                  read_state="succeeded", status="OK",
+                                  raw_alarm=0, raw_motion=0, configuration_generation=5, current=True,
+                                  configuration_operation_id=5, motion_operation_id=self.state_ids.get(a),
+                                  feedback_operation_id=self.state_ids.get(a)) for a in self.members])
 
 
 class GroupEvidenceTests(unittest.TestCase):
+    def test_reference_cannot_mix_member_reads_or_reuse_an_old_result(self):
+        for field in ("feedback_operation_id", "motion_operation_id", "current"):
+            c = DeclarationConsole()
+            c.supply(4)
+            multi.install_coordinates(c.live)
+            c.log.clear()
+            def mismatched_show(command):
+                show = c.command(command)
+                show["members"][1][field] = False if field == "current" else show["members"][0][field]
+                return show
+            with self.subTest(field=field), mock.patch.object(c.live, "checked", side_effect=mismatched_show):
+                with self.assertRaisesRegex(multi.probe.BenchError, "does not match"):
+                    multi.reference(c.live)
+                c.live.checked.assert_called_once_with("group-show")
+                self.assertNotIn("member_relations", c.live.snapshots)
+            old = c.live.detail["failed_group_reference"]["read"]
+            with mock.patch.object(c.live, "call", return_value=old):
+                with self.assertRaisesRegex(multi.probe.BenchError, "lacks checked positions"):
+                    multi.group_state(c.live)
+
     def test_equal_words_one_missing_relation_no_plan(self):
         c = DeclarationConsole()
         with self.assertRaisesRegex(multi.probe.BenchError, "drive 4.*start_speed_relation"):
@@ -580,7 +616,8 @@ class GroupEvidenceTests(unittest.TestCase):
         self.assertEqual(c.installs, [])
         c.command("group-clear")
         c.begin = mock.Mock(return_value=types.SimpleNamespace(accepted=True))
-        c.wait = mock.Mock(return_value=dict(ok=True, state="succeeded"))
+        c.wait = mock.Mock(return_value=dict(ok=True, state="succeeded", declaration=2, binding_generation=c.binding,
+                                             host_serial=dict(generation=1), members=[dict(address=4, effective_native=500)]))
         with mock.patch.object(multi, "read_group_end", side_effect=lambda live, trial, drives: trial.update(end={4: 600})):
             multi.r1_group_move(c.live, 4)
         self.assertEqual(c.installs, [(4, 2, 21, 5, 1, 30, 47)])
@@ -593,7 +630,8 @@ class GroupEvidenceTests(unittest.TestCase):
         with mock.patch.object(records, "check_input_agreement", return_value={"verdict": "PASS"}):
             multi.starts.enter_state(c.live, "NB")
         self.assertEqual(c.installs, [(4, 1, c.binding, 6, 1, 30, 47)])
-        with mock.patch.object(c.live, "read_state", return_value={"position_words": [0, 0]}):
+        ids = itertools.count(20)
+        with mock.patch.object(c.live, "read_state", side_effect=lambda a: dict(sample(a, next(ids), 100), binding=c.binding)):
             first = multi.starts.run_group_start(c.live, dict(multi.starts.CASES["B1"], runs=2))
             self.assertEqual(len(first["trials"]), 1)
             self.assertIn("refused", first["trials"][0])
@@ -690,7 +728,7 @@ class R1OrderTests(unittest.TestCase):
 
         def group_move(live, a):
             log.append(("group-move", a))
-            console.words[a][-1] = 500
+            console.words[a][-1] = 501 if failure == "snapshot drift" and a == drive else 500
             return {"ok": failure != "group", "accepted": True, "state": "failed" if failure == "group" else "succeeded",
                     "travel": 503 if failure == "group drift" else 500}
 
@@ -742,6 +780,12 @@ class R1OrderTests(unittest.TestCase):
         self.assertFalse(any(e[0] == "probe" and e[1] == 2 for e in log))
         self.assertTrue(multi.r1_problems(rows))
 
+    def test_selected_snapshot_must_match_the_one_member_stage(self):
+        log, rows, error = self.run_r1("snapshot drift", 2)
+        self.assertIn("differs from the group stage", str(error))
+        self.assertEqual([r["address"] for r in rows], [1, 2])
+        self.assertNotIn(("move", 2, 1000), log)
+
     def test_abort_preserves_selection_and_never_substitutes_or_replays(self):
         for drive in multi.DRIVES:
             for failure in ("reset", "lost snapshot", "lost restore", "bad restore", "serial", "binding",
@@ -766,14 +810,20 @@ class R1OrderTests(unittest.TestCase):
                 self.assertEqual([r["address"] for r in rows], [1])
                 self.assertEqual([e[2] for e in log if e[0] == "move"], moves)
 
-    def test_selected_stop_keeps_the_move_terminal(self):
-        live = mock.Mock(detail={}, timeout=1.0)
-        sample = dict(address=1, alarm=0, motion=0, speed=0, position_words=[0, 950])
-        live.read_state.side_effect = [dict(sample, position_words=[0, 0]), sample, sample]
+    def selected_live(self):
+        live = mock.Mock(detail={"profiles": {1: dict(binding=5, serial=1)}}, timeout=1.0)
+        live.read_state.side_effect = [sample(1, 5, 0), sample(1, 8, 950), sample(1, 9, 950)]
         live.console.begin.return_value.accepted = True
-        live.call.return_value = dict(ok=True, outcome="observed", execution="acknowledged")
-        live.console.wait.return_value = dict(ok=False, outcome="cancelled", execution="acknowledged",
+        live.console.begin.return_value.operation_id = 6
+        axis = dict(address=1, target=1, generation=5, host_serial=dict(generation=1))
+        live.call.return_value = dict(axis, ok=True, operation_id=7, outcome="observed", execution="acknowledged",
+                                      state="succeeded", completion="observed", stop_policy="fast")
+        live.console.wait.return_value = dict(axis, operation_id=6, ok=False, outcome="cancelled", execution="acknowledged",
                                               interrupted_by_stop=True)
+        return live
+
+    def test_selected_stop_keeps_the_move_terminal(self):
+        live = self.selected_live()
         with mock.patch.object(multi, "selected_ready"), mock.patch.object(multi.time, "sleep"):
             result = multi.selected_move(live, 1, multi.R1_STOP_MOVE, stop_after=1.0)
         self.assertTrue(multi._r1_stop_ok(result))
@@ -781,18 +831,25 @@ class R1OrderTests(unittest.TestCase):
         self.assertTrue(result["interrupted_by_stop"])
 
     def test_selected_stop_with_unknown_execution_blocks_further_moves(self):
-        live = mock.Mock(detail={}, timeout=1.0)
-        sample = dict(address=1, alarm=0, motion=0, speed=0, position_words=[0, 950])
-        live.read_state.side_effect = [dict(sample, position_words=[0, 0]), sample, sample]
-        live.console.begin.return_value.accepted = True
-        live.call.return_value = dict(ok=True, outcome="observed", execution="unknown")
-        live.console.wait.return_value = dict(ok=False, outcome="cancelled", execution="acknowledged",
-                                              interrupted_by_stop=True)
+        live = self.selected_live()
+        live.call.return_value.update(execution="unknown")
         with mock.patch.object(multi, "selected_ready"), mock.patch.object(multi.time, "sleep"), \
                 mock.patch.object(multi.probe, "observe_stopped"):
             with self.assertRaises(multi.probe.BenchError):
                 multi.selected_move(live, 1, multi.R1_STOP_MOVE, stop_after=1.0)
         self.assertEqual([k.kwargs["address"] for k in live.call.call_args_list if k.args[0] == "stop"], [1, 2, 4])
+
+    def test_selected_stop_cannot_borrow_a_different_operation(self):
+        for change in (dict(operation_id=5), dict(address=2), dict(generation=4), dict(stop_policy="normal"),
+                       dict(uncertain=True), dict(completion="not_observed")):
+            live = self.selected_live()
+            live.call.return_value.update(change)
+            with self.subTest(change=change), mock.patch.object(multi, "selected_ready"), \
+                    mock.patch.object(multi.time, "sleep"), mock.patch.object(multi.probe, "observe_stopped"):
+                with self.assertRaises(multi.probe.BenchError):
+                    multi.selected_move(live, 1, multi.R1_STOP_MOVE, stop_after=1.0)
+                self.assertEqual(live.detail["last_trial"]["stop_terminal"], live.call.return_value)
+                self.assertEqual(live.console.begin.call_count, 1)
 
 
 class BaselineBeforeTests(unittest.TestCase):
@@ -843,18 +900,24 @@ class EndpointErrorTests(unittest.TestCase):
     def test_group_read_positions_are_signed(self):
         """16 December camera run: drive 2 at -225624 (raw 4294741672) became an
         unsigned origin and every absolute plan was refused invalid."""
-        reply = {"ok": True, "members": [dict(address=a, raw_position=p, state_known=True, position_known=True)
-                                         for a, p in ((1, 13513), (2, 4294741672), (4, 0x80000000))]}
-        live = types.SimpleNamespace(call=lambda *a, **k: reply, timeout=5.0, detail={})
+        reply = {"ok": True, "operation_id": 10, "members": [
+            dict(address=a, raw_position=p, state_known=True, position_known=True,
+                 read_state="succeeded", status="OK", operation_id=10+a)
+            for a, p in ((1, 13513), (2, 4294741672), (4, 0x80000000))]}
+        live = types.SimpleNamespace(call=lambda *a, **k: reply, timeout=5.0, detail={}, snapshots={})
         self.assertEqual(multi.group_state(live)[1], {1: 13513, 2: -225624, 4: -(1 << 31)})
 
     def test_group_read_cannot_use_an_unknown_position_or_another_address(self):
         for last in (dict(address=4, position_known=False), dict(address=2, position_known=True)):
             with self.subTest(last=last):
-                members = [dict(address=a, raw_position=100, state_known=True, position_known=True) for a in (1, 2)]
-                reply = {"ok": True, "members": [*members, dict(last, raw_position=0, state_known=True)]}
+                members = [dict(address=a, raw_position=100, state_known=True, position_known=True,
+                                status="OK", read_state="succeeded", operation_id=10+a) for a in multi.DRIVES]
+                members[-1].update(last)
+                reply = {"ok": True, "operation_id": 10, "members": members,
+                         "declaration": 3, "binding_generation": 5, "host_serial": dict(generation=1)}
                 live = types.SimpleNamespace(call=mock.Mock(return_value=reply), timeout=5.0, detail={},
-                                             snapshots={"member_relations": {1: "old receipt"}})
+                                             snapshots={"member_relations": {1: dict(declaration=3, binding_generation=5,
+                                                                                    serial_generation=1)}})
                 with self.assertRaisesRegex(multi.probe.BenchError, "lacks checked positions"):
                     multi.group_state(live)
                 live.call.assert_called_once()
@@ -865,31 +928,44 @@ class EndpointErrorTests(unittest.TestCase):
 class GroupAdmissionTests(unittest.TestCase):
     def setUp(self):
         self.origins = dict.fromkeys(multi.DRIVES, 0)
+        ids = itertools.count(15)
         self.live = types.SimpleNamespace(detail={}, timeout=1.0, console=mock.Mock(), run=mock.Mock(),
                                           args=types.SimpleNamespace(group="MOTION", cases=None, tolerance=2, g1_runs=2),
-                                          read_state=lambda a: {"address": a, "alarm": 0, "motion": 0, "speed": 0, "position_words": [0, a]})
+                                          read_state=lambda a: sample(a, next(ids), a))
         self.refusal = dict(accepted=False, state="refused", error="unavailable", frames=0, start=self.origins, ok=False)
         self.stop = group_stop()
-        self.interrupted = dict(members=[dict(address=a, start="started", execution="acknowledged", outcome="cancelled", interrupted_by_stop=True)
-                                         for a in multi.DRIVES])
+        self.interrupted = dict(operation_id=2, declaration=4, binding_generation=5, host_serial={"generation": 1},
+                                members=[dict(address=a, operation_id=2+a, start="started", execution="acknowledged",
+                                              stage_execution="acknowledged", stage_readback="match",
+                                              outcome="cancelled", interrupted_by_stop=True) for a in multi.DRIVES])
         self.stopped = dict(accepted=True, ok=False, state="failed", start=self.origins, end={a: a for a in multi.DRIVES},
+                            stop_policy="normal", stop_id=10,
                             stop=self.stop, terminal=self.interrupted, settling=multi.stopped_states(self.live), stop_problems=[])
 
     def test_interrupted_move_requires_accepted_plan_and_complete_stop_evidence(self):
         self.assertEqual(multi.stopped_plan_problems(self.stopped), [])
         failed = [dict(m) for m in self.interrupted["members"]]
         failed[1]["outcome"] = "transport_error"
-        for change in (dict(accepted=False), dict(terminal={}), dict(terminal={"members": failed}),
+        for change in (dict(accepted=False), dict(terminal={}), dict(terminal=dict(self.interrupted, members=failed)),
                        dict(stop=None), dict(stop=dict(self.stop, members=self.stop["members"][:-1])),
                        dict(stop=dict(self.stop, members=self.stop["members"] * 2)),
                        dict(stop_problems=["uncertain"]), dict(end=self.origins), dict(settling={})):
             with self.subTest(change=change):
                 self.assertTrue(multi.stopped_plan_problems(dict(self.stopped, **change)))
-        for change in (dict(start="unknown"), dict(interrupted_by_stop=False)):
+        for change in (dict(start="unknown"), dict(interrupted_by_stop=False), dict(stage_readback="mismatch"),
+                       dict(stop_operation_id=8), dict(operation_id=2)):
             with self.subTest(change=change):
                 members = [dict(m) for m in self.interrupted["members"]]
                 members[0].update(change)
-                self.assertTrue(multi.stopped_plan_problems(dict(self.stopped, terminal=dict(members=members))))
+                self.assertTrue(multi.stopped_plan_problems(dict(self.stopped, terminal=dict(self.interrupted, members=members))))
+
+    def test_g3_cannot_resume_on_a_different_stop(self):
+        for change in (dict(operation_id=11), dict(declaration=6), dict(binding_generation=6),
+                       dict(host_serial={"generation": 2}), dict(stop_policy="fast")):
+            trial = dict(self.stopped, stop=dict(self.stop, **change))
+            with self.subTest(change=change), mock.patch.object(multi, "submit", return_value=trial) as submit:
+                self.assertTrue(multi.run_g3(self.live, self.origins)[0]["stop_problems"])
+                self.assertEqual(submit.call_count, 1)
 
     def test_group_stop_rejects_an_unknown_member_even_with_observed_completion(self):
         for field, value in (("execution", "unknown"), ("outcome", "reply_error"), ("uncertain", True)):
@@ -961,7 +1037,7 @@ class GroupAdmissionTests(unittest.TestCase):
 
     def test_good_g3_still_runs_both_policies_with_returns(self):
         def result(live, intents, mode, label, stop=None):
-            return (dict(self.stopped, label=label) if stop else
+            return (dict(self.stopped, label=label, stop_policy=stop, stop=dict(self.stop, stop_policy=stop)) if stop else
                     dict(accepted=True, label=label, start=self.origins, ok=True, end={a: v for a, (_, v) in intents.items()}))
         with mock.patch.object(multi, "submit", side_effect=result) as submit:
             multi.run_g3_case(self.live, self.origins)
@@ -1027,7 +1103,8 @@ class GroupAdmissionTests(unittest.TestCase):
     def test_both_plan_types_keep_drift_and_send_independent_stops_before_further_reads(self):
         for stop in (None, "fast"):
             readings = iter([900, 500, 500, 902])
-            self.live.read_state = lambda a: {"address": a, "alarm": 0, "motion": 0, "speed": 0, "position_words": [0, next(readings)]}
+            ids = itertools.count(30)
+            self.live.read_state = lambda a: sample(a, next(ids), next(readings))
             self.live.console.begin.return_value.accepted = True
             self.live.console.wait.side_effect = [self.stop, {"ok": False}] if stop else [{"ok": True}]
             with self.subTest(stop=stop), mock.patch.object(multi.bench_switch, "require_headroom"), \
@@ -1044,9 +1121,8 @@ class GroupAdmissionTests(unittest.TestCase):
                 self.assertEqual(multi.stops.position(trial["settling"][1]), 902)
 
     def test_group_read_after_settling_can_disprove_standstill(self):
-        state = dict(address=1, alarm=0, motion=0, speed=0, position_words=[0, 900])
-        trial = {}
-        self.live.read_state = lambda address: state
+        trial = {"terminal": self.interrupted}
+        self.live.read_state = mock.Mock(side_effect=[sample(1, 15, 900), sample(1, 16, 900)])
         reply = {"members": [{"address": 1, "raw_alarm": 0, "raw_motion": 0}]}
         with mock.patch.object(multi, "group_state", return_value=(reply, {1: 902})), \
                 mock.patch.object(multi, "end_on_uncertain_stop", side_effect=multi.probe.BenchError("blocked")) as stop:
@@ -1061,15 +1137,26 @@ class StoppedStatesTests(unittest.TestCase):
 
     def live(self, sequences):
         reads = {a: iter(seq) for a, seq in sequences.items()}
-        sample = lambda motion, speed, position: {"motion": motion, "speed": speed, "position_words": [0, position]}
-        live = types.SimpleNamespace(read_state=lambda a: dict(sample(*next(reads[a])), address=a, alarm=0))
-        return live
+        ids = itertools.count(15)
+        def read(a):
+            motion, speed, position = next(reads[a])
+            return dict(sample(a, next(ids), position), motion=motion, speed=speed)
+        return types.SimpleNamespace(read_state=read)
+
+    def test_standstill_needs_distinct_reads_on_the_same_binding_after_stop(self):
+        for change in (dict(operation_id=15), dict(operation_id=14), dict(binding=7), dict(serial=2), dict(target=4)):
+            reads = [sample(1, 15, 900), dict(sample(1, 16, 900), **change)]
+            live = types.SimpleNamespace(read_state=mock.Mock(side_effect=reads))
+            with self.subTest(change=change):
+                states = multi.stopped_states(live, drives=(1,), after=14)
+                self.assertFalse(states[1]["settled"])
+                self.assertEqual(states[1]["first"], reads[0])
+                self.assertEqual(states[1]["reason"], "stale or unbound state")
 
     def test_settling_requires_fault_free_reads_from_the_same_member(self):
         for change in (dict(address=2), dict(motion=8), dict(alarm=5), dict(motion=16)):
             with self.subTest(change=change):
-                sample = dict(address=1, motion=0, speed=0, alarm=0, position_words=[0, 5])
-                live = types.SimpleNamespace(read_state=lambda a: dict(sample, **change))
+                live = types.SimpleNamespace(read_state=lambda a: dict(sample(1, 15, 5), **change))
                 states = multi.stopped_states(live, drives=(1,))
                 with self.assertRaises(multi.probe.BenchError):
                     multi.require_stationary(states, drives=(1,))
@@ -1121,7 +1208,7 @@ class StoppedStatesTests(unittest.TestCase):
         now = [0.0]
         def read(a):
             now[0] += 1
-            return {"address": a, "alarm": 0, "motion": 0, "speed": 0, "position_words": [0, 900]}
+            return sample(a, int(now[0]), 900)
         with mock.patch.object(multi.time, "monotonic", lambda: now[0]):
             states = multi.stopped_states(types.SimpleNamespace(read_state=read), limit_s=2.9)
         self.assertEqual(set(states), set(multi.DRIVES))
@@ -1131,7 +1218,7 @@ class StoppedStatesTests(unittest.TestCase):
         now = [0.0]
         def read(a):
             now[0] += 1
-            return {"address": a, "alarm": 0, "motion": 0, "speed": 0, "position_words": [0, 900]}
+            return sample(a, int(now[0]), 900)
         with mock.patch.object(multi.time, "monotonic", lambda: now[0]):
             states = multi.stopped_states(types.SimpleNamespace(read_state=read), limit_s=5.9)
         self.assert_unsettled(states)

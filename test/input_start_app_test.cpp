@@ -1319,6 +1319,65 @@ void testGroupMembers() {
     positionTriggerReads(before, frames.size(), true);
 }
 
+void testSharedB1StartWord() {
+    // Three independent absolute-by targets on X0. Change the simulated drive only.
+    for (const bool restricted : {false, true}) for (const bool drift : {false, true}) {
+        fresh();
+        drives[5].regs[0x0041] = 0;
+        const uint8_t addresses[] = {1, 2, 4};
+        for (const auto address : addresses) {
+            auto& d = drives[address];
+            d.regs[0x0041] = 7;
+            d.regs[0x0050] = 1;
+            d.regs[0x0020] = restricted ? 30 : 10;
+            d.regs[0x0025] = 5000;
+            setPosition(d, address == 2 ? -5000 : 1000 * address);
+        }
+        if (restricted) revokePositionStartSpeedRelation(*app, 4);
+        uint32_t set = 0, read = 0;
+        assert(declareGroup(addresses, 3, set));
+        runUntil([&] { return !groupOperation(*app, set)->result.pending; });
+        assert(groupOperation(*app, set)->result.ok && submitGroupStateRead(read));
+        runUntil([&] { return !groupOperation(*app, read)->result.pending; });
+        assert(groupOperation(*app, read)->result.ok);
+        for (const char* line : {"@1 driver read 1\n", "@2 driver read 2\n", "@3 driver read 4\n"}) {
+            command(line);
+            finish(latest());
+        }
+        command("@4 io qualification install member 1 x0 7 0 finite-move unknown triggers-inhibited\n"
+                "@5 io qualification install member 2 x0 7 0 finite-move unknown triggers-inhibited\n"
+                "@6 io qualification install member 4 x0 7 0 finite-move unknown triggers-inhibited\n");
+        contains("\"id\":6"); assert(!said("\"ok\":false"));
+        if (restricted) {
+            refusedBeforeTx("@7 arm position x0 absolute-by 2000 60 group\n", "start_speed_relation");
+            assert(app->inputStartRefusal.address == 4 && !bench.onCalls && !count(isWrite));
+            qualifyArmMember(2, 47, 0);
+        }
+        const auto id = arm("x0 absolute-by 2000 60 group");
+        assert(session().count == 3 && count(isWrite) == 3);
+        const auto before = frames.size();
+        if (drift) drives[2].regs[0x0020] = 61;
+        trigger(id, "mosfet1", 50);
+        assert(!count(isWrite, before));
+        for (uint8_t i = 0; i < 3; ++i) {
+            const auto& member = session().members[i];
+            assert(member.address == addresses[i] && member.staged);
+            assert(member.expectedEndpoint == member.baselinePosition + 2000);
+            assert(pair(drives[member.address], 0x0024) == member.expectedEndpoint);
+        }
+        if (drift) {
+            assert(!session().triggered && !bench.onCalls && session().decisionAddress == 2);
+            assert(!std::strcmp(session().decisionReason, "member start speed changed since arming"));
+            for (const auto address : addresses) assert(!drives[address].starts);
+        } else {
+            done();
+            assert(bench.onCalls == 1 && !count(isStart));
+            for (uint8_t i = 0; i < 3; ++i)
+                assert(result(i).outcome == Outcome::ATTRIBUTED && result(i).positionChange == 2000);
+        }
+    }
+}
+
 void testArmedGroupCannotSurviveDeclarationChange() {
     for (const uint8_t first : {2, 4}) {
         const auto id = armPositionGroup(true);
@@ -2619,6 +2678,7 @@ int main() {
     testRepeatedAbsoluteEndpoint();
     testAbsoluteAndAbsoluteBy();
     testGroupMembers();
+    testSharedB1StartWord();
     testArmedGroupCannotSurviveDeclarationChange();
     testGroupTriggerContradictsSelectedFacts();
     testAux1RingWrapIsNotLostEvidence();

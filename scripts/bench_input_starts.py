@@ -27,6 +27,7 @@ import time
 import bench_group
 import bench_motion as motion
 import bench_probe as probe
+from bench_pt_stop import stop_confirmed
 import bench_records as records
 import bench_stop_inputs as stops
 
@@ -358,6 +359,8 @@ def start_verdicts(trials: list, members: list, tolerance: int = 0) -> dict:
     fails, open_, endpoint = [], [], []
     controller_open = []
     for t in trials:
+        if t.get("endpoint_problem"):
+            endpoint.append("trial %s: %s" % (t.get("index"), t["endpoint_problem"]))
         if t.get("continued_motion"):
             fails.append("trial %s: motion continued after the session; prepared stop sent" % t.get("index"))
         if t.get("refused"):
@@ -825,17 +828,26 @@ def group_reference(live):
     member's checked state: before group read state it is refused
     ``reads_required`` (measured, wired bench 09)."""
     out = {"driver": {}}
-    reply = live.checked("group-read-state", timeout_s=max(live.timeout, 10))
+    reply, positions = bench_group.group_state(live)
     out["group_read_state"] = reply.get("operation_id")
+    out["start_read"] = reply
     for address in DRIVES:
         out["driver"][address] = live.checked("driver", driver_args=("read",), address=address)["observation"]["raw"][6]
     for address in DRIVES:
         live.checked("io-qualification-install", host_args=("member", str(address), START_TERMINAL, "7", "0", "finite-move",
                                                             "unknown", "triggers-inhibited"))
-    out["positions"] = {}
+    out["positions"] = positions
+    out["samples"] = {}
+    after = stops.last_operation(reply)
     for address in DRIVES:
-        s = live.read_state(address)
-        out["positions"][address] = stops.position(s) if s else None
+        s = out["samples"][address] = live.read_state(address)
+        if (not stops.current_sample(s, address, after, reply["binding_generation"], reply["host_serial"]["generation"])
+                or stops.moving(s) or s["alarm"] or s["motion"] & (ALARM | RELEASED)
+                or stops.position(s) != positions[address]):
+            live.detail["failed_group_reference"] = out
+            live.snapshots.pop("member_relations", None)
+            raise probe.BenchError("drive %d state contradicts the group reference" % address)
+        after = s["operation_id"]
     bench_group.check(live)
     return out
 
@@ -1539,6 +1551,56 @@ def run_fixed_length(live, case):
     return out
 
 
+def group_endpoint_problem(trial, tolerance):
+    """Compare the final session and fresh feedback with each armed target."""
+    session = trial.get("session") or {}
+    armed = trial["armed"]["members"]
+    members = session.get("members") or []
+    if (session.get("phase") != "done" or session.get("operation_id") != trial["session_id"]
+            or any([row["address"] for row in rows] != list(DRIVES) for rows in (armed, members))):
+        return "incomplete or different shared start session"
+    errors = trial["settled_errors"] = {}
+    problems = []
+    for stage, member in zip(armed, members):
+        address = stage["address"]
+        result = member.get("result") or {}
+        target = trial["reference"]["positions"][address] + trial["value"]
+        errors[address] = trial["after"][address] - target
+        if (stage["expected_endpoint"] != target or stage["baseline_position"] != target - trial["value"]
+                or result.get("completion") != "finite_stopped" or result.get("position_known") is not True
+                or result.get("expected_known") is not True or result.get("expected_change") != trial["value"]
+                or abs(errors[address]) > tolerance):
+            problems.append("drive %d expected %d, settled at %d" % (address, target, trial["after"][address]))
+    return "; ".join(problems) or None
+
+
+def settle_group_trial(live, trial):
+    """Keep the original observations even when a separate stop is needed."""
+    guard = vars(live).get("start_guard")
+    start = trial["reference"]["start_read"]
+    prior = trial.get("stop_terminal")
+    after = stops.last_operation(prior) if prior else trial["session_id"]
+    trial["settling"] = stops.stopped_states(live, after=after, binding=start["binding_generation"],
+                                             serial=start["host_serial"]["generation"])
+    try:
+        stops.require_stationary(trial["settling"])
+    except probe.BenchError as error:
+        trial["settling_error"] = str(error)
+        if prior:
+            live.stop_unconfirmed = True
+            return str(error)
+        stop = trial["fallback_stop"] = guard.stop() if guard else bench_group.fast_stop(live)
+        live.stop_unconfirmed = True
+        settled = trial["fallback_settling"] = stops.stopped_states(
+            live, after=stops.last_operation(stop), binding=start["binding_generation"],
+            serial=start["host_serial"]["generation"])
+        if all(stops.is_settled(settled.get(a), a) for a in DRIVES):
+            live.stop_unconfirmed = False
+        return str(error)
+    trial["after"] = {a: stops.position(sample) for a, sample in trial["settling"].items()}
+    return None
+
+
 def run_group_start(live, case):
     trials = []
     live.interrupt_detail = {"trials": trials, "runs": case["runs"]}
@@ -1551,18 +1613,9 @@ def run_group_start(live, case):
         trial["index"] = index + 1
         trials.append(trial)
         if "session_id" in trial:
-            trial["settling"] = stops.stopped_states(live)
-            try:
-                stops.require_stationary(trial["settling"])
-            except probe.BenchError as error:
-                trial["settling_error"] = str(error)
-                trial["fallback_stop"] = guard.stop() if guard else bench_group.fast_stop(live)
-                trial["fallback_settling"] = stops.stopped_states(live)
-                if any(not stops.is_settled(trial["fallback_settling"].get(a), a) for a in DRIVES):
-                    live.stop_unconfirmed = True
-                blocked = str(error)
+            blocked = settle_group_trial(live, trial)
+            if blocked:
                 break
-            trial["after"] = {a: stops.position(sample) for a, sample in trial["settling"].items()}
         verdict, reason = start_verdicts([trial], DRIVES, case.get("tolerance", 0))["drive-reported"]
         if verdict != "PASS":
             blocked = reason
@@ -1570,16 +1623,44 @@ def run_group_start(live, case):
             blocked = "shared start session release failed"
         elif not trial.get("settling"):
             blocked = "shared start lacks checked standstill"
-        elif guard:
-            guard.check_completion(trial)
+        else:
+            blocked = group_endpoint_problem(trial, case.get("tolerance", 0))
+            if blocked:
+                trial["endpoint_problem"] = blocked
+            if guard:
+                guard.check_completion(trial)
         if blocked:
             break
     return {"trials": trials, "summary": summarize_starts(trials), "poll_ms": case.get("poll_ms", 50),
             "continuation_blocked": blocked}
 
 
+def matched_group_stop(trial):
+    """Require each arm observer to name the unicast that stopped it."""
+    session = trial.get("session") or {}
+    members = session.get("members") or []
+    terminal = trial.get("stop_terminal")
+    if (session.get("phase") != "done" or not trial.get("session_id")
+            or session.get("operation_id") != trial["session_id"]
+            or [m.get("address") for m in members] != DRIVES
+            or not stop_confirmed(terminal, DRIVES) or terminal.get("stop_policy") != trial.get("policy")
+            or terminal["operation_id"] <= trial["session_id"]):
+        return False
+    ids = {m["address"]: m["operation_id"] for m in terminal["members"]}
+    for member in members:
+        operation = ids[member["address"]]
+        result = member.get("result") or {}
+        if (operation <= terminal["operation_id"] or member.get("stop_id") != operation
+                or member.get("stop_result") != "confirmed" or result.get("known") is not True
+                or result.get("outcome") != "stopped" or result.get("stop_id") != operation
+                or result.get("stop_requested") is not True or result.get("stopped_after_stop") is not True):
+            return False
+    return True
+
+
 def run_group_stop(live, case):
     trials = []
+    live.interrupt_detail = {"trials": trials}
     for policy in case["policies"]:
         for index in range(case["runs"]):
             sent = {}
@@ -1608,20 +1689,24 @@ def run_group_stop(live, case):
                                      "members": [{k: m.get(k) for k in ("address", "state", "outcome", "completion")}
                                                  for m in (sent["reply"].get("members") or [])]}
             value = case["steps"] if index % 2 == 0 else -case["steps"]
-            trial = armed_trial(live, "absolute-by", value, case["width_ms"], group=True, hook=hook)
+            trial = armed_trial(live, "absolute-by", value, case["width_ms"], group=True, hook=hook, settle=False)
             trial.update(index=index + 1, policy=policy)
             trial["moving_witness"] = (trial.get("stop") or {}).get("witness_before", {})
             trial["classification"] = stop_classification(trial, case["steps"], (trial.get("stop") or {}).get("at_us"))
             trials.append(trial)
-            if trial.get("continued_motion"):
-                raise probe.BenchError("group motion continued after the group stop; group stop fast sent; case ended")
-            if trial.get("refused") or not trial.get("stop_terminal"):
-                return {"trials": trials}
+            blocked = settle_group_trial(live, trial) if "session_id" in trial else None
+            if blocked or trial.get("refused") or not trial.get("stop_terminal") or trial["finish"]["release"] is not True:
+                return {"trials": trials, "continuation_blocked": blocked or "incomplete group stop trial"}
             if vars(live).get("start_guard"):
                 live.start_guard.check_policy_stop(trial)
-                if (set(trial["classification"]) != set(DRIVES)
-                        or any(row["class"] != "stopped" for row in trial["classification"].values())):
-                    return {"trials": trials}
+            elif (not matched_group_stop(trial) or any(
+                    not bench_group.same_declaration(trial["stop_terminal"], r)
+                    for r in live.snapshots["member_relations"].values())):
+                live.stop_unconfirmed = True
+                return {"trials": trials, "continuation_blocked": "group stop differs from the armed session"}
+            if (set(trial["classification"]) != set(DRIVES)
+                    or any(row["class"] != "stopped" for row in trial["classification"].values())):
+                return {"trials": trials, "continuation_blocked": "unconfirmed group stop observation"}
     return {"trials": trials}
 
 
@@ -2219,7 +2304,7 @@ def run_case(live, cid, *, group_start_tolerance=0):
         s = live.read_state(address)
         stopped[address] = bool(s) and not stops.moving(s) and not s["alarm"]
     detail["cleanup"] = {"outputs_off": off["outputs_off"], "stopped": stopped}
-    if case["kind"] == "group-start" and not (off["outputs_off"] and all(stopped.values())):
+    if case["kind"] in ("group-start", "group-stop") and not (off["outputs_off"] and all(stopped.values())):
         detail["continuation_blocked"] = detail.get("continuation_blocked") or "shared start cleanup unconfirmed"
     return detail
 
@@ -2401,7 +2486,7 @@ def case_verdicts(cid, detail, error, tolerance=0):
         out = start_verdicts(trials, DRIVES if kind == "group-start" else [OWNER], tolerance)
         runs = detail.get("runs", case["runs"])
         if len(trials) < runs or error or detail.get("continuation_blocked"):
-            reason = stopped_early or detail.get("continuation_blocked")
+            reason = stopped_early or detail.get("continuation_blocked") or "stopped early"
             out = {lv: (v if v != "PASS" else "indeterminate", r or "%d of %d trials; %s" % (len(trials), runs, reason))
                    for lv, (v, r) in out.items()}
         if case.get("poll_ms"):  # B1p: the achieved sample spacing per member beside the verdict.
@@ -2435,6 +2520,8 @@ def case_verdicts(cid, detail, error, tolerance=0):
         if not trials:
             return all_levels("NOT RUN", stopped_early or "no trial")
         fails, open_ = [], []
+        if detail.get("continuation_blocked"):
+            open_.append(detail["continuation_blocked"])
         for t in trials:
             if t.get("refused"):
                 open_.append("trial %s refused: %s" % (t.get("index"), t["refused"]))
