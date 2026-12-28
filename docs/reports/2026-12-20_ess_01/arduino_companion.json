@@ -9868,5 +9868,47 @@
   "level": "drive-reported",
   "firmware": "0x0029",
   "record": "docs/reports/2026-12-28_ess_10_records.json#ess10-d3-active-tuple"
+ },
+ "s05-repeat-flag-positive": {
+  "keys": [
+   "read_state:MotionStatusBit.POSITIVE_SOFT_LIMIT#d4"
+  ],
+  "date": "2026-12-27",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "limits S4",
+  "level": "drive-reported",
+  "step": "At 0017 = 0 check HOMED, bit 5 only and stopped feedback after +60 rpm",
+  "drive": 4,
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-28_ess_05_records.json#s05-repeat-flag-positive"
+ },
+ "s05-repeat-flag-negative": {
+  "keys": [
+   "read_state:MotionStatusBit.NEGATIVE_SOFT_LIMIT#d4"
+  ],
+  "date": "2026-12-27",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "limits S4",
+  "level": "drive-reported",
+  "step": "At 0017 = 0 check HOMED, bit 6 only and stopped feedback after -60 rpm",
+  "drive": 4,
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-28_ess_05_records.json#s05-repeat-flag-negative"
+ },
+ "s05-repeat-restore": {
+  "keys": [
+   "home_parameters_restore:HOMING_METHOD#d4"
+  ],
+  "date": "2026-12-27",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "home restore SNAPSHOT_ID",
+  "level": "read back",
+  "step": "Drive 4. Match the first home read to FC10 and FC03 at 0031/6 without a trigger",
+  "drive": 4,
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-28_ess_05_records.json#s05-repeat-restore"
  }
 }

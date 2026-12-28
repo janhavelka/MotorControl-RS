@@ -424,8 +424,13 @@ class ReviewedImages(unittest.TestCase):
                     self.assertEqual((held["drive"], held["level"], held["verdict"]), (4, "local", "REFUSED"))
                     flag = self.companion["s05-flag-" + sign]
                     self.assertEqual((flag["drive"], flag["level"], flag["verdict"]), (4, "drive-reported", "PASS"))
+                    repeat = self.companion["s05-repeat-flag-" + sign]
+                    self.assertEqual((repeat["keys"], repeat["level"], repeat["verdict"]),
+                                     (flag["keys"], "drive-reported", "PASS"))
                 for trial in ("s05-s4", "s05-restore"):
                     self.assertEqual(self.companion[trial]["verdict"], "FAIL")
+                restore = self.companion["s05-repeat-restore"]
+                self.assertEqual((restore["drive"], restore["level"], restore["verdict"]), (4, "read back", "PASS"))
                 self.assertEqual(self.companion["s05-edges"]["level"], "controller-timestamped")
                 for case in ("L5b", "S5"):
                     self.assertIn("exclusion", self.cases["variants"]["io_settings_write:InputFunction.POSITION_MOVE#" + case])

@@ -1,0 +1,53 @@
+{
+ "s05-repeat-flag-positive": {
+  "source": "build/bench/2026-12-27_wb11_ess05_s0/session.jsonl",
+  "observed": "Fresh home 35 and limits [-500,500]. Velocity 4649 at +60 rpm returned detail 29. Reads 4685 and 4686 showed motion 34 and +564 with zero speed and alarm. After enable the position was +558.",
+  "result": {
+   "keys": [
+    "read_state:MotionStatusBit.POSITIVE_SOFT_LIMIT#d4"
+   ],
+   "date": "2026-12-27",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "limits S4",
+   "level": "drive-reported",
+   "step": "At 0017 = 0 check HOMED, bit 5 only and stopped feedback after +60 rpm",
+   "drive": 4,
+   "firmware": "0x0029"
+  }
+ },
+ "s05-repeat-flag-negative": {
+  "source": "build/bench/2026-12-27_wb11_ess05_s0/session.jsonl",
+  "observed": "Fresh home 35 and limits [-500,500]. Velocity 4731 at -60 rpm returned detail 29. Reads 4767 and 4768 showed motion 66 and -564 with zero speed and alarm. After enable the position was -558.",
+  "result": {
+   "keys": [
+    "read_state:MotionStatusBit.NEGATIVE_SOFT_LIMIT#d4"
+   ],
+   "date": "2026-12-27",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "limits S4",
+   "level": "drive-reported",
+   "step": "At 0017 = 0 check HOMED, bit 6 only and stopped feedback after -60 rpm",
+   "drive": 4,
+   "firmware": "0x0029"
+  }
+ },
+ "s05-repeat-restore": {
+  "source": "build/bench/2026-12-27_wb11_ess05_s0/session.jsonl",
+  "observed": "Binding 33. First home read 4584 supplied [24,120,60,100,0,0]. Operation 4838 acknowledged FC10 at 0031/6 and confirmed those words by FC03. Read 4848 checked the home window separately. No trigger during restoration.",
+  "result": {
+   "keys": [
+    "home_parameters_restore:HOMING_METHOD#d4"
+   ],
+   "date": "2026-12-27",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "home restore SNAPSHOT_ID",
+   "level": "read back",
+   "step": "Drive 4. Match the first home read to FC10 and FC03 at 0031/6 without a trigger",
+   "drive": 4,
+   "firmware": "0x0029"
+  }
+ }
+}

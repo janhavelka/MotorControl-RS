@@ -436,8 +436,9 @@ this fixture unlocks.
    it; check the over-limit stop setting's effect. Then a limit-based homing method.
    For drive 4 use the [selected evidence plan](bench_scenarios.md#selected-position-evidence).
    Run L1 separately in mode 0 with Y0 and controller capture. Restore
-   the profile after every run. L9 is plan-only. Mode 1 stays deferred
-   until L1 passes with both evidence levels and verified cleanup.
+   the profile after every run. L9 is plan-only. [S4 mode 1](bench_scenarios.md#limit-inputs-and-soft-limits-wired-bench-11)
+   requires a prior L1 folder on that image with three successful trials
+   at both evidence levels and verified cleanup.
    On 19 November ([wired bench 11](reports/2026-11-19_wired_bench_11_limits.md)) relay2 (X1)
    stops moves and velocity toward positive, relay1 (X2) toward negative, motion
    away runs on, no flag, alarm or recovery; `0x0017` = 0 decelerates, 1 stops

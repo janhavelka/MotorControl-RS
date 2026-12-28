@@ -18,8 +18,8 @@ The [stage 05 trials](reports/2026-12-26_ess_05.md) use order 0.
 | Terminal | Connection | Function at entry | Polarity and idle status | Effect evidence |
 | --- | --- | --- | --- | --- |
 | X0 | mosfet1 | 1 origin | 0, bit 0 clear | Origin only for the selected home method. A function 7 trial needs separate assignment and inhibition. |
-| X1 | relay2 | 2 positive limit | 0, bit 1 clear | Assert and sample bit 1. Compare positive and negative travel separately. |
-| X2 | relay1 | 3 negative limit | 0, bit 2 clear | Assert and sample bit 2. Compare negative and positive travel separately. |
+| X1 | relay2 | 2 positive limit | 0, bit 1 clear | Sample bit 1. Positive travel stopped short. Negative travel already underway completed. Held starts refused both signs. |
+| X2 | relay1 | 3 negative limit | 0, bit 2 clear | Sample bit 2. Negative travel stopped short. Positive travel already underway completed. Held starts refused both signs. |
 | X3 | mosfet2 | 0 none | 0, bit 3 clear | Level can change with no function. Release, stop and start each require explicit reassignment. |
 | Y0 | 4 only, inverted aux1 | 0 none | 0, bit 0 clear | Compare serial bit and controller edge time on 4. No independent signal on 1 or 2. |
 | Y1 | Unconnected on all three | 0 none | 0, bit 1 clear | Settings and serial status only. Load effect unknown. |
@@ -43,7 +43,7 @@ independently. No row establishes mechanical stopping distance.
 | Serial relative or absolute position | [07 S1/S2/S7](reports/2026-11-19_wired_bench_07_stop_release_inputs.md) observed ramped 5 and direct 6. Input 6 shortened an ongoing normal stop. See the [brake exception](#reading-the-brake-and-release-indications) for 4. | X1 stops positive, X2 stops negative. Opposite travel already underway can continue. A held limit refuses either direction. A bound endpoint outside the soft range refuses before TX. |
 | Serial velocity | 07 S3 observed both input stops before the timed stop. Retain the timed stop result. Release during velocity is unresolved. | [11 L7/S4](reports/2026-11-19_wired_bench_11_limits.md) observed toward stops and separate soft flags. A limit input alone need not set a flag. |
 | Homing | 07 S4 sampled 5 during methods 33/34. Cancellation gives no new reference. Direct input stop and release during these searches remain unqualified. | The method selects search inputs. [12 L8](reports/2026-11-19_wired_bench_12_switch_homing.md) cancelled method 20 on X1. Input 11 is home, with staging refused. |
-| Serial group and function 7 | 07 G1/G2 and [09 B2/B3](reports/2026-11-19_wired_bench_09_input_and_serial_starts.md) give member outcomes, including input and group stops. No synchronized stop claim. | L9 stopped all three short. A held 4/5/6 denies ordinary starts. 07 S6 observed no later restart after a racing 5/6. [L5b and S5](ess_input_start.md#starting-away-from-a-limit) stay closed. |
+| Serial group and function 7 | 07 G1/G2 and [09 B2/B3](reports/2026-11-19_wired_bench_09_input_and_serial_starts.md) give member outcomes, including input and group stops. No synchronized stop claim. | Historical L9 stopped all three short. L9 is now plan-only pending per-member checks. A held 4/5/6 denies ordinary starts. 07 S6 observed no later restart after a racing 5/6. [L5b and S5](ess_input_start.md#starting-away-from-a-limit) stay closed. |
 | Input speed, JOG, PT and PV | [14 J1–J3](reports/2026-11-19_wired_bench_14_velocity_jog_pv.md) and level PV followed their levels. Edge PV needs a stop. [13 P8](reports/2026-11-19_wired_bench_13_pt_segments.md) observed both serial stops. No general release or second ON rule. | Only reviewed selector and dead-man layouts allow overlap. PT requires a checked endpoint when bound. No mixed trigger precedence inferred. PV after a limit belongs to stage 07. |
 
 Use `0x0017` for over-limit stopping (0 decelerated, 1 direct on this
@@ -60,7 +60,13 @@ With a limit held at admission, both signs of move and velocity
 refused without TX. With software limits ±500, observed stops at
 +564 and −564 had motion words 34 and 66. S4 cleanup failed. Keep
 the flags as drive observations only. The [27 December regression](reports/2026-12-27_offline_followup.md#bench-regression)
-repeated S4 mode 0 with verified cleanup. L1 refused before TX.
+repeated S4 mode 0 with verified cleanup. After enable the readings
+shifted to +558 and −558. Independent position through enable is missing.
+L1 refused before TX. The [05 review](reports/2026-12-28_ess_05_review.md)
+requires independent minimum rpm and activation evidence for drive 4
+word 30. Before S4 mode 1, three separate L1 mode 0 trials must show
+the X1 assertion and stop, serial Y0 and both inverted aux1 edges with
+no lost window. Require verified restoration on the same image.
 
 ## Reviewed terminals and values
 

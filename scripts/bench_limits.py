@@ -115,6 +115,7 @@ class Live(stop.Live):
         self.address = getattr(args, "address", None) or OWNER
         self.samples, self.views, self.events, self.trials = [], [], [], []
         self.snapshots = {}
+        self.source_ids = {}
         self.detail = {}
         self.prior_l1 = None
         self.record = {"running_members": [], "max_age_ms": records.MAX_AGE_MS, "read_last": self.address,
@@ -261,21 +262,64 @@ def finish_trial(live, trial, handle, first, addresses):
     return trial
 
 
-def pin_velocity(live):
+def selected_binding(live):
+    wiring = live.checked("wiring")
+    binding = records.read_binding(live.checked("read-config", address=live.address), live.address)
+    records.check_selection(wiring, binding)
+    return binding
+
+
+def pin_window(live, name, binding, reply, words, **extra):
+    records.read_binding(reply, live.address, binding)
+    if name not in live.source_ids:
+        if words != records.snapshot_words(live.baseline, live.address, name):
+            raise probe.BenchError("%s restore source differs from the baseline" % name)
+        live.source_ids[name] = reply["operation_id"]
+        live.snapshots[name] = dict(operation_id=reply["operation_id"], address=live.address,
+                                    binding_generation=binding[1], serial_generation=binding[2], words=words, **extra)
+    check_source(live, name, binding, records.snapshot_words(live.baseline, live.address, name))
+
+
+def check_source(live, name, binding, words):
+    source = live.snapshots.get(name) or {}
+    if ((source.get("address"), source.get("binding_generation"), source.get("serial_generation")) != binding
+            or not live.source_ids.get(name) or source.get("operation_id") != live.source_ids[name]
+            or source.get("words") != words):
+        raise probe.BenchError("%s first restore source missing or binding changed" % name)
+
+
+def check_sources(live, plan):
+    """Check all pins before the first inverse, including on an aborted run."""
+    steps = plan["steps"]
+    if not any(step.get("snapshot") or records.stage_step(step) for step in steps):
+        return None
+    binding = selected_binding(live)
+    for step in steps:
+        if step["drive"] != live.address:
+            raise probe.BenchError("limits restore would change binding")
+        if step.get("snapshot"):
+            check_source(live, step["snapshot"], binding, step["words"])
+        if records.stage_step(step):
+            profile = live.snapshots.get("action_profile") or {}
+            original = live.baseline["drives"][str(live.address)]["reads"]["motion-profile"]["raw"]
+            if ((profile.get("address"), profile.get("binding_generation"), profile.get("serial_generation")) != binding
+                    or profile.get("original") != original or profile.get("current") != original
+                    or records._target(step) != original[1:]):
+                raise probe.BenchError("profile restore source or binding changed")
+    return binding
+
+
+def pin_velocity(live, binding=None):
+    binding = binding or selected_binding(live)
     snap = live.checked("velocity-read", address=live.address)
-    if "velocity" not in live.snapshots:
-        v = snap["velocity_parameters"]
-        live.snapshots["velocity"] = {"operation_id": snap["operation_id"], "address": live.address,
-                                      "words": [v["raw_speed"], v["raw_acceleration_time"], v["raw_deceleration_time"]]}
-    pin = live.snapshots["velocity"]
-    if pin["address"] != live.address or pin["words"] != records.snapshot_words(live.baseline, live.address, "velocity"):
-        raise probe.BenchError("velocity restore source differs from the baseline")
+    v = snap["velocity_parameters"]
+    pin_window(live, "velocity", binding, snap,
+               [v["raw_speed"], v["raw_acceleration_time"], v["raw_deceleration_time"]])
 
 
 def velocity_trial(live, limit, rpm, hold_ms):
     spec = LIMITS[limit]
     records.use_drive(live.console, OWNER, timeout_s=live.timeout)
-    live.checked("read-config", address=OWNER)
     pin_velocity(live)
     live.checked("velocity-qualification-install",
                  host_args=("rpm", "ramp", "inputs") + (("negative",) if rpm < 0 else ()))
@@ -819,7 +863,31 @@ def y0_observed(trial):
     return bool(before[-1]["outputs"] & 1 and not samples[-1]["outputs"] & 1)
 
 
-def qualifying_l1(detail, relation, original):
+def l1_interlock(interlock, operation_id):
+    """Recheck the D14 decision for this X1 pulse and all three addresses."""
+    named_member = dict(address=OWNER, operation_id=operation_id, output="relay2", terminal="x1",
+                        function=2, polarity=0, effect="limit")
+    peers = records.FIXTURE["input_drives"]
+    if (interlock["decision"] != "admit" or interlock["output"] != "relay2" or interlock["terminal"] != "x1"
+            or interlock["declaration_agreement"] != "PASS" or interlock["input_agreement"] != "PASS"
+            or interlock["ordering"]["problems"] or interlock.get("off_after_age")
+            or any(interlock["named"][k] != v for k, v in named_member.items())
+            or sorted((p["address"], p["decision"]) for p in interlock["participants"]) !=
+            [(a, "admit") for a in peers]):
+        return False
+    for address in peers:
+        ages = interlock["age_at_on_ms"][str(address)]
+        if not 0 <= ages["read-state"] <= records.MAX_AGE_MS:
+            return False
+        if address == OWNER:
+            if not 0 <= ages["io (pre-start)"] <= records.NAMED_IO_MAX_AGE_MS:
+                return False
+        elif not 0 <= ages["io"] <= records.MAX_AGE_MS:
+            return False
+    return True
+
+
+def qualifying_l1(detail, relation, original, ending):
     """Regrade three distinct trials from samples. A pilot verdict covers only its own trial."""
     out = detail["cases"]["L1"]
     trials = out["trials"]
@@ -831,12 +899,18 @@ def qualifying_l1(detail, relation, original):
             or len(trials) != 3 or len(proof["checks"]) != 3 or len(detail["interlock"]) != 3
             or proof["evidence"] != relation or receipt["ok"] is not True or receipt["bus_traffic"] is not False
             or any(receipt[k] != relation[k] for k in ("address", "raw_word", "minimum_rpm"))
-            or pins["action_profile"]["original"] != original or pins["action_readback"]["current"] != original):
+            or type(receipt["maximum_age_us"]) is not int or receipt["maximum_age_us"] < 0
+            or receipt["qualified_us"] < proof["checks"][0]["now_us"]):
         return False
     binding = ("address", "binding_generation", "serial_generation")
-    if any(pins[name][k] != receipt[k] for name in ("action_profile", "action_readback") for k in binding):
-        return False
+    for name in ("action_profile", "action_readback"):
+        profile = pins[name]
+        facts = readiness._binding(OWNER, profile)
+        if (any(facts[k] != receipt[k] for k in binding) or profile["original"] != original
+                or profile["current"] != original):
+            return False
     previous_end = previous_id = 0
+    previous_position = None
     for index, (t, check, interlock) in enumerate(zip(trials, proof["checks"], detail["interlock"]), 1):
         terminal = t["terminal"]
         trigger = terminal["trigger_evidence"]
@@ -848,23 +922,42 @@ def qualifying_l1(detail, relation, original):
                 or t["limit"] != "positive" or t["function"] != 2 or t["input_bit"] != 2
                 or t["steps"] != MOVE_STEPS or t["toward"] is not True or t["stimulus"] is not True
                 or t["hold_ms"] != 3000 or not previous_end < start < on < off < end or off - on < 3000000
+                or previous_position is not None and t["start_position"] != previous_position
                 or not previous_id < t["operation_id"] or terminal["generation"] != receipt["binding_generation"]
+                or terminal["host_serial"]["known"] is not True
+                or terminal["host_serial"]["generation"] != receipt["serial_generation"]
+                or terminal["command"] != "move-relative" or terminal["native_rpm"] != 60
                 or any(check[k] != receipt[k] for k in (*binding, "configuration_generation"))
                 or check["current"][0] != original[0] or not previous_end < check["now_us"] <= start
                 or receipt["qualified_us"] > start or trigger["latest_us"] != start
+                or receipt["maximum_age_us"] and start - receipt["qualified_us"] >= receipt["maximum_age_us"]
                 or trigger["execution_unknown"] is not False or trigger["response_confirmed"] is not True
-                or interlock["decision"] != "admit" or interlock["output"] != "relay2"
-                or interlock["named"]["operation_id"] != t["operation_id"] or relay["on_us"] != on
+                or not l1_interlock(interlock, t["operation_id"]) or relay["on_us"] != on
                 or relay["active"] is not True or relay["hold_ms"] != 3000
                 or stopped["stop"] != "observed" or stopped["stopped"] is not True
+                or t["recovery"]["final"]["inputs"] != 0
                 or not stationary(t["recovery"]["final"], OWNER, t["before_reconcile"]["position"])):
             return False
         replay = dict(t, edges=detail["edges"], phases=phase_flags(t["samples"], on, off))
         replay["analysis"] = stop.classify(replay)
         if move_verdict([replay])[0] != "PASS" or not y0_observed(t) or not y0_observed(replay):
             return False
-        previous_end, previous_id = end, t["operation_id"]
-    return True
+        previous_end, previous_id, previous_position = end, t["operation_id"], t["recovery"]["final"]["position"]
+    for address in records.FIXTURE["input_drives"]:
+        stop_reply = pins["cleanup_stops"][str(address)]
+        settled = pins["after_restore"][str(address)]
+        final = ending[str(address)]["state"]
+        expected = (address, receipt["binding_generation"], receipt["serial_generation"])
+        try:
+            records.read_binding(stop_reply, address, expected)
+        except probe.BenchError:
+            return False
+        if (not probe.stop_observed(stop_reply) or settled["binding"] != list(expected)
+                or not previous_id < stop_reply["operation_id"] < settled["operation_id"] < final["operation_id"]
+                or settled["position_words"] != final["position_words"]
+                or final["raw_inputs"] != 0 or final["released"] is not False):
+            return False
+    return stop.position(ending[str(OWNER)]["state"]) == previous_position
 
 
 def prior_l1(args, baseline):
@@ -881,6 +974,7 @@ def prior_l1(args, baseline):
         case, = scenario["cases"]
         bounds = scenario["bounds"]
         fields = result["restoration"]["fields"]
+        ending = records._load_json(folder / "ending_reads.json")["drives"]
         expected = {"io.y0", *PROFILE_KEYS}
         reads = baseline["drives"][str(OWNER)]["reads"]
         original = reads["motion-profile"]["raw"]
@@ -891,15 +985,19 @@ def prior_l1(args, baseline):
                 or summary["firmware_artifact"]["sha256"].upper() != digest or summary["evidence"]["exhausted"] is not False
                 or case["id"] != "L1" or case["required"] is not True or case["required_levels"] != CASES["L1"]["levels"]
                 or "limits.json" not in result["cases"][0]["evidence"] or result["deviations"] or scenario["left_changed"]
+                or scenario["restoration_plan"]["admissible"] is not True or scenario["restoration_plan"]["refused"]
                 or bounds["cases"] != ["L1"] or bounds["address"] != OWNER or bounds["over_limit"] != 0
+                or bounds["repetitions"] not in (None, 3)
                 or bounds["speed_rpm"] != 60 or bounds["subdivision"] != 1000
                 or scenario["drives"] != [dict(address=a, required_enabled=True) for a in records.FIXTURE["input_drives"]]
+                or any(ending[str(a)]["io"] != baseline["drives"][str(a)]["reads"]["io"]["raw"]
+                       for a in records.FIXTURE["input_drives"])
                 or any(len(rows) != len(expected) or {r["key"] for r in rows} != expected
                        or any(r["drive"] != OWNER for r in rows) for rows in (fields, scenario["write_list"]))
                 or any(f["restored"] is not True or f["uncertain"] is not False or
                        f["ending"] != records.baseline_field(baseline, OWNER, f["key"])["value"] for f in fields)
                 or not readiness.matches(relation, OWNER, original[0], reads["config"]["raw"], reads["io"]["raw"][1:5])
-                or relation["minimum_rpm"] > 60 or not qualifying_l1(detail, relation, original)):
+                or relation["minimum_rpm"] > 60 or not qualifying_l1(detail, relation, original, ending)):
             raise probe.BenchError("mode 1 requires three verified L1 mode 0 trials on this image and layout")
         return dict(run=folder.name, commit=scenario["commit"], image=digest,
                     limits_sha256=records.sha256_file(folder / "limits.json"),
@@ -971,9 +1069,12 @@ def setting(live, key, value):
     step = dict(steps[0], target=value, candidate=value)
     command, kwargs, text = records.write_call({"key": key, "index": None}, value, live.address)
     step["write"] = {"command": command, "kwargs": kwargs, "text": text}
+    binding = None
     if isinstance(live, Live):
+        if live.source_ids or "action_profile" in live.snapshots:
+            binding = check_sources(live, live.run.scenario["restoration_plan"])
         live.pending_setting = (key, value)
-    outcome = records.apply_write(live.console, step, timeout_s=live.timeout)
+    outcome = records.apply_write(live.console, step, timeout_s=live.timeout, binding=binding)
     ending, _ = records.readback(live.console, step, timeout_s=live.timeout)
     live.run.field(entry, baseline=step["baseline"])
     reply = outcome["reply"]
@@ -1162,7 +1263,6 @@ def absolute_move(live, target, *, refusal=None):
 
 
 def soft_velocity(live, rpm):
-    live.checked("read-config", address=live.address)
     pin_velocity(live)
     live.checked("velocity-qualification-install",
                  host_args=("rpm", "ramp", "inputs") + (("negative",) if rpm < 0 else ()))
@@ -1200,19 +1300,14 @@ def soft_velocity(live, rpm):
 def soft_snapshots(live):
     """First home and velocity reads of this binding (pinned in the firmware's snapshot ring)."""
     records.use_drive(live.console, live.address, timeout_s=live.timeout)
-    live.checked("read-config", address=live.address)
+    binding = selected_binding(live)
     h = live.checked("home-read", address=live.address)
     hp = h["homing_parameters"]
-    live.snapshots.setdefault("home", {"operation_id": h["operation_id"], "address": live.address,
-                                       "words": [hp["raw_method"], hp["raw_search_speed"], hp["raw_return_speed"],
-                                                 hp["raw_ramp_time"], *hp["raw_offset_words"]],
-                                       "auxiliary": hp["raw_auxiliary"]})
-    pin = live.snapshots["home"]
-    if pin["address"] != live.address or pin["words"] != records.snapshot_words(live.baseline, live.address, "home"):
-        raise probe.BenchError("home restore source differs from the baseline")
+    pin_window(live, "home", binding, h, [hp["raw_method"], hp["raw_search_speed"], hp["raw_return_speed"],
+                                         hp["raw_ramp_time"], *hp["raw_offset_words"]], auxiliary=hp["raw_auxiliary"])
     if hp["raw_auxiliary"] != records.baseline_field(live.baseline, live.address, "homing.auxiliary")["value"]:
         raise probe.BenchError("home auxiliary differs from the baseline")
-    pin_velocity(live)
+    pin_velocity(live, binding)
 
 
 def soft_setup(live):

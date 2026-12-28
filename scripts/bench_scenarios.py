@@ -1159,6 +1159,7 @@ class _Run:
         self.deviations = []
         self.original = None
         self.hold_selection = False
+        self.limit_ending = {}
 
     def verdict(self, cid, level, verdict, reason=None, evidence=()):
         case = self.cases[cid]
@@ -1222,6 +1223,21 @@ def _finish(console, run, timeout):
         run.drives.append({'address': address, 'stopped': s['ok'] and s['running'] is False and s['raw_speed'] == 0,
                            'alarm': bool(s['raw_alarm']) or s['alarm_flag'] is not False, 'enabled': s['enabled'],
                            'required_enabled': drive['required_enabled']})
+        if address in run.limit_ending:
+            expected = run.limit_ending[address]
+            try:
+                if expected['binding']:
+                    for reply in (state, io):
+                        records.read_binding(reply, address, expected['binding'])
+            except probe.BenchError as error:
+                run.hold_selection = True
+                run.deviations.append(str(error))
+            if (not run.outputs_off or state.get('address') != address or not probe.drive_reported_stopped(state)
+                    or s['enabled'] is not True or s['released'] is not False or s['raw_inputs'] != 0
+                    or s['position_words'] != expected['position_words']
+                    or ending['drives'][str(address)]['io'] != expected['expected_io']):
+                run.hold_selection = True
+                run.deviations.append('drive %d final limit reads do not confirm cleanup' % address)
     if run.original is not None and not run.hold_selection:
         records.use_drive(console, run.original, timeout_s=timeout)
     run.folder.write_json('ending_reads.json', ending)
@@ -2839,10 +2855,11 @@ def _stop_restore(console, live, run, plan, timeout, owner=None, *, velocity_lay
     run.hold_selection = True
     # Alarm trials inherit the tuning stop and action guards.
     action_trial = isinstance(live, (bench_stop.Live, bench_tuning.Live))
+    limits = isinstance(live, bench_lim.Live)
     pins = live.snapshots.get('original_profiles') if isinstance(live, (bench_starts.Live, bench_stop.Live)) else None
     if (action_trial or velocity_layout or pins) and live.stop_unconfirmed:
         raise probe.BenchError('unconfirmed stop during trial; no replay or restoration writes')
-    if pins:
+    if pins or limits:
         bench_group.cleanup_stops(live)
     else:
         failed = []
@@ -2852,6 +2869,10 @@ def _stop_restore(console, live, run, plan, timeout, owner=None, *, velocity_lay
                 failed.append(address)
         if failed:
             raise probe.BenchError('unconfirmed cleanup stop on %s; no restoration writes' % failed)
+    binding = bench_lim.check_sources(live, plan) if limits else None
+    if binding:
+        for address, reply in live.snapshots['cleanup_stops'].items():
+            records.read_binding(reply, address, (address, *binding[1:]))
     if pins and isinstance(live, bench_starts.Live) and live.group:
         checked(console, 'group-clear', timeout_s=timeout)
         live.group = False
@@ -2859,7 +2880,11 @@ def _stop_restore(console, live, run, plan, timeout, owner=None, *, velocity_lay
         raise probe.BenchError('unconfirmed velocity setting; no replay or restoration writes')
     for address in addresses:
         if action_trial or velocity_layout:
-            records.enabled_idle(live, address, enable_if_released=action_trial)
+            state = records.enabled_idle(live, address, enable_if_released=action_trial)
+            if limits and _state_summary(state)['raw_inputs'] != 0:
+                raise probe.BenchError('drive %d input not confirmed inactive before restoration' % address)
+            if binding:
+                records.read_binding(state, address, (address, *binding[1:]))
             continue
         if pins:
             probe.observe_stopped(console, address=address, timeout_s=timeout, stable=True)
@@ -2880,7 +2905,7 @@ def _stop_restore(console, live, run, plan, timeout, owner=None, *, velocity_lay
         bench_velocity.restore_layout(live)
     pin = live.snapshots.get('action_profile')
     run.hold_selection = action_trial or velocity_layout or bool(pin) or bool(pins)
-    if pins:
+    if pins or limits:
         checked(console, 'motion-profile', host_args=('forget',), timeout_s=timeout)
     elif pin or not isinstance(live, bench_tuning.Live):
         console.command('motion-profile', host_args=('forget',), timeout_s=timeout)
@@ -2895,7 +2920,7 @@ def _stop_restore(console, live, run, plan, timeout, owner=None, *, velocity_lay
     if isinstance(live, bench_lim.Live) and live.pending_setting:
         plan['steps'] = [dict(s, verify_only=True) if s['drive'] == live.address and
                          (s['key'], s['target']) == live.pending_setting else s for s in plan['steps']]
-    results = records.restore(console, plan, timeout_s=timeout, snapshots=snapshots) if plan['steps'] else []
+    results = records.restore(console, plan, timeout_s=timeout, snapshots=snapshots, binding=binding) if plan['steps'] else []
     owner = records.FIXTURE['y0_owner'] if owner is None else owner
     for result in results:
         if result['key'] == 'profile.start-speed-relation':
@@ -2928,6 +2953,10 @@ def _stop_restore(console, live, run, plan, timeout, owner=None, *, velocity_lay
         checked(console, 'read-state', address=pin['address'], timeout_s=timeout)
         restored = motion.profile_snapshot(console, timeout_s=timeout)
         live.snapshots['action_readback'] = restored
+        if binding:
+            position._binding(pin['address'], restored)
+            if (restored['address'], restored['binding_generation'], restored['serial_generation']) != binding:
+                raise probe.BenchError('profile readback binding changed')
         matches = restored['address'] == pin['address'] and restored['current'] == pin['original']
         if 'position_relation_required' in getattr(live, 'facts', {}).get(str(pin['address']), {}):
             # One stage restores all five words. Record each field against
@@ -2941,6 +2970,23 @@ def _stop_restore(console, live, run, plan, timeout, owner=None, *, velocity_lay
                           reason='verified against original profile' if matches else 'profile readback differs')
         if not matches:
             raise probe.BenchError('action profile differs from the pinned read')
+    if limits and not incomplete:
+        if len(results) != len(plan['steps']):
+            raise probe.BenchError('missing limit restoration results')
+        # A stop before the inverses does not establish standstill after them.
+        if binding and bench_lim.selected_binding(live) != binding:
+            raise probe.BenchError('lost binding after limits cleanup')
+        run.limit_ending = live.snapshots['after_restore'] = {}
+        for address in addresses:
+            state = records.enabled_idle(live, address)
+            if binding:
+                records.read_binding(state, address, (address, *binding[1:]))
+            if state.get('address') != address or _state_summary(state)['raw_inputs'] != 0:
+                raise probe.BenchError('drive %d not idle after limits cleanup' % address)
+            run.limit_ending[address] = dict(operation_id=state['operation_id'],
+                                             binding=(address, *binding[1:]) if binding else None,
+                                             position_words=_state_summary(state)['position_words'],
+                                             expected_io=live.baseline['drives'][str(address)]['reads']['io']['raw'])
     if action_trial or pin or pins or velocity_layout:
         run.hold_selection = incomplete
     return results
@@ -3087,6 +3133,10 @@ def _limits_plan(args, baseline, facts):
     plan = records.restoration_plan(baseline, write_list, args.image_level, facts,
                                     context={'snapshots': snapshots} if snapshots else None)
     _guard_limit_pairs(plan)
+    if 'L9' in args.cases:
+        plan['admissible'] = False
+        plan['refused'].append(dict(drive=args.address, key='L9',
+                                    reason='plan-only until each member has readiness and profile restoration checks'))
     if bench_lim.needs_l1(args.address, args.cases, args.over_limit):
         try:
             plan['prior_l1'] = bench_lim.prior_l1(args, baseline)
@@ -3150,7 +3200,7 @@ def _limits_plan(args, baseline, facts):
     commands.append('restoration with checked fast stops, stable idle and exact readbacks per plan')
     bounds = {'subdivision': 1000, 'move_steps_max': bench_lim.MOVE_STEPS, 'speed_rpm': 60, 'velocity_rpm': 60,
               'velocity_ms': 1000, 'relay_hold_ms_max': 5000, 'cases': list(args.cases), 'over_limit': args.over_limit,
-              'address': args.address}
+              'address': args.address, 'repetitions': args.repetitions}
     expected = {'drive-reported': 'motion, alarm, input, speed and position samples, terminals and recovery reads'}
     if any('controller-timestamped' in c['required_levels'] for c in cases):
         expected['controller-timestamped'] = 'relay on/off times, aux1 edges of Y0 = 2, the stop bracket from samples'
@@ -3174,6 +3224,7 @@ def _limits(console, args, record, run, baseline):
             raise probe.BenchError('mode 1 prerequisite changed since planning')
     bounds = scenario['bounds']
     if (args.address != bounds['address'] or args.cases != bounds['cases'] or args.over_limit != bounds['over_limit']
+            or args.repetitions != bounds['repetitions']
             or args.polls_only == any(w['key'] == 'io.y0' for w in scenario['write_list'])):
         raise probe.BenchError('limits setup differs from plan')
     _preflight(console, run, timeout)
@@ -3203,6 +3254,9 @@ def _limits(console, args, record, run, baseline):
         raw = checked(console, 'read-config', address=address, timeout_s=timeout)['config']['raw']
         if raw['over_limit_stop'] != 0 or raw['soft_limit_enable'] != 0:
             raise probe.BenchError('nonbaseline stopping mode or enabled soft limits before setup')
+        if prior and not records._same_raw_words(baseline['drives'][str(address)]['reads']['config']['raw'], raw):
+            raise probe.BenchError('drive %d configuration changed before mode 1 setup' % address)
+    run.hold_selection = True
     if any(records.stage_step(step) for step in plan['steps']):
         _pin_action_profile(live, plan, args.address)
     if any(step.get('snapshot') == 'home' for step in plan['steps']):
@@ -3210,8 +3264,8 @@ def _limits(console, args, record, run, baseline):
         bench_lim.soft_snapshots(live)
     elif any(step.get('snapshot') == 'velocity' for step in plan['steps']):
         records.use_drive(console, args.address, timeout_s=timeout)
-        live.checked('read-config', address=args.address)
         bench_lim.pin_velocity(live)
+    bench_lim.check_sources(live, plan)
     for step in plan['steps']:
         if step['key'] in ('drive.soft-limit', 'drive.over-limit') or step['key'] in records.PAIR_ROUTES:
             records.use_drive(console, args.address, timeout_s=timeout)
@@ -3222,7 +3276,6 @@ def _limits(console, args, record, run, baseline):
     detail = {'cases_requested': list(args.cases), 'declarations': declarations['verdict'],
               'polls_only': args.polls_only, 'address': args.address}
     error = None
-    run.hold_selection = True
     try:
         checked(console, 'bench', host_args=('clear',), timeout_s=timeout)
         live.view()

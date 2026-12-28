@@ -13573,6 +13573,10 @@
     "s05-restore": {
      "record": "docs/reports/2026-12-26_ess_05_records.json#s05-restore",
      "date": "2026-12-26"
+    },
+    "s05-repeat-restore": {
+     "record": "docs/reports/2026-12-28_ess_05_records.json#s05-repeat-restore",
+     "date": "2026-12-27"
     }
    }
   },
@@ -13613,6 +13617,10 @@
     "s05-flag-positive": {
      "record": "docs/reports/2026-12-26_ess_05_records.json#s05-flag-positive",
      "date": "2026-12-26"
+    },
+    "s05-repeat-flag-positive": {
+     "record": "docs/reports/2026-12-28_ess_05_records.json#s05-repeat-flag-positive",
+     "date": "2026-12-27"
     }
    }
   },
@@ -13622,6 +13630,10 @@
     "s05-flag-negative": {
      "record": "docs/reports/2026-12-26_ess_05_records.json#s05-flag-negative",
      "date": "2026-12-26"
+    },
+    "s05-repeat-flag-negative": {
+     "record": "docs/reports/2026-12-28_ess_05_records.json#s05-repeat-flag-negative",
+     "date": "2026-12-27"
     }
    }
   },
@@ -13719,6 +13731,7 @@
   "docs/reports/2026-12-27_ess_13_records.json": "ad0e2482467d8fd2fa24289dc7989273276dedff35a86eaaf0addc2e059cfdcb",
   "docs/reports/2026-12-27_ess_14_records.json": "dfc9c8bf73990af7c371412b2348cc3bdd4d6cde4920d7003a3dfe7d13f37b7e",
   "docs/reports/2026-12-27_ess_09_records.json": "43c73643a05ade8d5792261131fbaf1b6c1931d39be1a7fcda732642027a3649",
-  "docs/reports/2026-12-28_ess_10_records.json": "786579a18fdafd4d0e5763ad3869d57a4736a732e8556687f358c84df70e687e"
+  "docs/reports/2026-12-28_ess_10_records.json": "786579a18fdafd4d0e5763ad3869d57a4736a732e8556687f358c84df70e687e",
+  "docs/reports/2026-12-28_ess_05_records.json": "2c1c61790bf69f5a4292ffe4610615639f4c4afff3f884f6241f731031458ad8"
  }
 }

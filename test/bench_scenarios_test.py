@@ -2243,7 +2243,7 @@ class PositionBench(fakes.FakeBench):
                        start_speed_relation_valid=bool(self.qualified), relation_qualified_us=self.qualified)
         if name == 'wiring':
             row.update(generation=self.binding, configuration_generation=self.configuration)
-        if name in ('read-config', 'read-state', 'read-identity', 'io', 'home-read', 'velocity-read'):
+        if name in ('read-config', 'read-state', 'read-identity', 'io', 'driver', 'home-read', 'velocity-read', 'stop'):
             row.update(address=address, target=address, generation=self.binding,
                        host_serial=dict(known=True, generation=self.serial), serviced_us=self.now_us)
             if name == 'read-config':
@@ -2569,7 +2569,7 @@ class PositionEvidenceTest(unittest.TestCase):
         self.assertFalse(console.calls)
 
     def test_limit_restore_needs_the_first_reads_and_the_same_selection(self):
-        for fault in ('home', 'velocity', 'binding', 'serial', 'selected', 'profile'):
+        for fault in ('home', 'velocity', 'binding', 'serial', 'selected', 'profile', 'substitute', 'words'):
             args = self.args(POSITION_RELATION) if fault == 'profile' else self.args(case='S4')
             run = scenarios._Run(scenarios.folder_plan(args, fakes.BASELINE), Mock())
             run.original = 1
@@ -2582,6 +2582,10 @@ class PositionEvidenceTest(unittest.TestCase):
                 limits.soft_snapshots(live)
             if fault in ('home', 'velocity'):
                 del live.snapshots[fault]
+            elif fault == 'substitute':
+                live.snapshots['home']['operation_id'] += 10
+            elif fault == 'words':
+                live.snapshots['velocity']['words'][0] += 1
             elif fault in ('binding', 'profile'):
                 console.binding += 1
             elif fault == 'selected':
@@ -2597,6 +2601,97 @@ class PositionEvidenceTest(unittest.TestCase):
                 self.assertFalse(any(n == 'useaddr' for n, _ in console.calls))
                 self.assertEqual([kw['address'] for n, kw in console.calls if n == 'stop'], [1, 2, 4])
 
+    def test_limit_snapshot_inverse_and_reselection_need_independent_observations(self):
+        assert_equal = self.assertEqual
+
+        class RestoreBench(PositionBench):
+            def _command(self, name, address, host, driver, kwargs):
+                if name in ('home-restore', 'velocity-restore'):
+                    kind = name.split('-')[0]
+                    source = live.snapshots[kind]
+                    assert_equal(int(host[0]), source['operation_id'])
+                    words = list(source['words'])
+                    self.settings[4][kind] = copy.deepcopy(fakes.BASELINE['drives']['4']['reads'][kind]['raw'])
+                    result = dict(ok=True, pending=False, execution='acknowledged', session_ok=True, address=4,
+                                  target_generation=self.binding, serial_generation=self.serial, operation_id=self._next(),
+                                  snapshot_id=source['operation_id'], words=words, readback_known=True, readback=words)
+                    if kind == 'velocity':
+                        if fault == 'receipt':
+                            result['snapshot_id'] += 1
+                        if fault == 'unknown':
+                            result['execution'] = 'unknown'
+                        if fault == 'readback':
+                            self.settings[4]['velocity']['raw_speed'] = 999
+                        if fault == 'serial':
+                            self.serial += 1
+                    elif fault == 'moving':
+                        self.state[2]['running'] = True
+                    return result
+                if name == 'stop' and address == 2 and fault == 'lost stop':
+                    raise probe.BenchError('lost reply')
+                return super()._command(name, address, host, driver, kwargs)
+
+        args = self.args(case='S4', extra_args=('--polls-only',))
+        for fault in (None, 'lost stop', 'held', 'receipt', 'unknown', 'readback', 'serial', 'moving',
+                      'late motion', 'late serial'):
+            console = RestoreBench()
+            run = scenarios._Run(scenarios.folder_plan(args, fakes.BASELINE), Mock())
+            run.original = 1
+            live = limits.Live(console, run, fakes.BASELINE, args, run.scenario['facts'], 1, 'S4')
+            limits.soft_snapshots(live)
+            if fault == 'held':
+                console.state_faults[1] = dict(raw_inputs=2)
+            console.settings[4]['home']['raw_method'] = 35
+            console.settings[4]['velocity']['raw_speed'] = 60
+            plan = run.scenario['restoration_plan']
+            with self.subTest(fault=fault), patch.object(scenarios.records, 'readback',
+                                                         side_effect=lambda c, s, **kw: (s['baseline'], {})):
+                if fault in ('lost stop', 'held', 'serial', 'moving'):
+                    with self.assertRaises(probe.BenchError):
+                        scenarios._stop_restore(console, live, run, plan, 1)
+                else:
+                    scenarios._stop_restore(console, live, run, plan, 1)
+                self.assertEqual(run.hold_selection, fault not in (None, 'late motion', 'late serial'))
+                calls = console.calls
+                self.assertEqual([kw['address'] for n, kw in calls if n == 'stop'], [1, 2, 4])
+                self.assertEqual([n for n, _ in calls if n.endswith('-restore')],
+                                 [] if fault in ('lost stop', 'held') else ['velocity-restore', 'home-restore']
+                                 if fault in (None, 'moving', 'late motion', 'late serial') else ['velocity-restore'])
+                if not fault:
+                    last = max(i for i, (n, _) in enumerate(calls) if n == 'home-restore')
+                    self.assertEqual([kw['address'] for n, kw in calls[last:] if n == 'read-state'], [1, 1, 2, 2, 4, 4])
+                    self.assertTrue(all(f['restored'] and not f['uncertain'] for f in run.fields.values()))
+                if fault == 'late motion':
+                    console.state[2]['running'] = True
+                if fault == 'late serial':
+                    console.serial += 1
+                scenarios._finish(console, run, 1)
+                self.assertEqual(console.selected, 4 if fault else 1)
+
+    def test_limit_profile_binding_lost_during_cleanup_blocks_the_stage(self):
+        class LostBinding(PositionBench):
+            def _command(self, name, address, host, driver, kwargs):
+                reply = super()._command(name, address, host, driver, kwargs)
+                if name == 'motion-profile' and host == ('read',) and self.qualified:
+                    reply['original'] = list(reply['current'])
+                    reply['serial_generation'] += 1
+                if name == 'motion-profile-stage':
+                    raise AssertionError('stale profile reached the inverse')
+                return reply
+
+        args = self.args(POSITION_RELATION)
+        console = LostBinding()
+        run = scenarios._Run(scenarios.folder_plan(args, fakes.BASELINE), Mock())
+        live = limits.Live(console, run, fakes.BASELINE, args, run.scenario['facts'], 1, 'L1')
+        plan = run.scenario['restoration_plan']
+        scenarios._pin_action_profile(live, plan)
+        console.qualified = 1
+        console.settings[4]['motion-profile'][-1] = 4000
+        with self.assertRaises(probe.BenchError):
+            scenarios._stop_restore(console, live, run, plan, 1)
+        self.assertTrue(run.hold_selection)
+        self.assertFalse(any(n in ('motion-profile-stage', 'useaddr') for n, _ in console.calls))
+
     def test_s4_wrong_first_read_prevents_setup(self):
         args = self.args(case='S4', extra_args=('--polls-only',))
         for name in ('velocity-read', 'home-read'):
@@ -2610,6 +2705,28 @@ class PositionEvidenceTest(unittest.TestCase):
                         scenarios._limits(console, args, {}, run, fakes.BASELINE)
                     setup.assert_not_called()
                     restore.assert_not_called()
+
+    def test_s4_in_flow_inverse_requires_the_pins_and_final_configure_reads(self):
+        args = self.args(case='S4', extra_args=('--polls-only',))
+        for fault in (None, 'missing', 'changed', 'late'):
+            console = PositionBench()
+            run = scenarios._Run(scenarios.folder_plan(args, fakes.BASELINE), Mock())
+            live = limits.Live(console, run, fakes.BASELINE, args, run.scenario['facts'], 1, 'S4')
+            limits.soft_snapshots(live)
+            if fault == 'missing':
+                del live.snapshots['velocity']
+            elif fault == 'changed':
+                console.binding += 1
+            elif fault == 'late':
+                console.faults['read-state'] = dict(host_serial=dict(known=True, generation=10))
+            with self.subTest(fault=fault), patch.object(scenarios.records, 'call', return_value=dict(ok=True)) as dispatch:
+                if fault is None:
+                    self.assertTrue(limits.setting(live, 'drive.soft-limit', 0)['written'])
+                    dispatch.assert_called_once()
+                    continue
+                with self.assertRaisesRegex(probe.BenchError, 'binding|source'):
+                    limits.setting(live, 'drive.soft-limit', 0)
+                dispatch.assert_not_called()
 
     def test_identity_and_configuration_drift_refuse_before_layout(self):
         for stop in (False, True):
@@ -2939,8 +3056,16 @@ class LimitsOtherDrivesTest(unittest.TestCase):
 
     def test_l9_moving_member_and_unknown_group_stop_hold_cleanup(self):
         args = self.args('--address', '4', '--cases', 'L9')
+        args.plan_only = False
+        board, opener = Mock(), Mock()
+        with self.assertRaisesRegex(probe.BenchError, 'L9 is plan-only'):
+            scenarios.run_folder(args, check_board=board, port_opener=opener)
+        board.assert_not_called()
+        opener.assert_not_called()
+        args.plan_only = True
         for loss in (True, False):
             run = scenarios._Run(scenarios.folder_plan(args, fakes.BASELINE), Mock())
+            self.assertFalse(run.scenario['restoration_plan']['admissible'])
             run.original = 1
             console = Mock(synchronized=True)
             console.begin.return_value = Mock(accepted=True, address=4, operation_id=10)
@@ -3090,7 +3215,8 @@ class LimitsOtherDrivesTest(unittest.TestCase):
         self.assertEqual(plan['steps'][0]['key'], 'drive.soft-limit')
         live = limits.Live(Mock(), Mock(), baseline, args, facts, 5, 'S4')
         live.console.command.return_value = dict(ok=True, execution='acknowledged', outcome='observed')
-        with patch.object(scenarios.records, 'use_drive'), patch.object(scenarios.records, 'enabled_idle'), \
+        idle = dict(state_blocks=[dict(block=1, raw_inputs=0)])
+        with patch.object(scenarios.records, 'use_drive'), patch.object(scenarios.records, 'enabled_idle', return_value=idle), \
                 patch.object(scenarios.records, 'readback', return_value=(1, {})), \
                 patch.object(scenarios.records, 'apply_write', return_value=dict(
                     written=False, uncertain=True, reply={}, result={})) as write:
@@ -3293,18 +3419,24 @@ class LimitsOtherDrivesTest(unittest.TestCase):
         plan = scenarios.folder_plan(args, baseline)
         binding = dict(address=4, binding_generation=5, configuration_generation=6, serial_generation=1)
         words = baseline['drives']['4']['reads']['motion-profile']['raw']
-        pin = dict(binding, original=words, current=words)
-        receipt = dict(binding, ok=True, bus_traffic=False, qualified_us=40, raw_word=words[0],
+        pin = dict(binding, original=words, current=words, id=1, saved=True, closure_qualified=True)
+        receipt = dict(binding, ok=True, bus_traffic=False, qualified_us=40, maximum_age_us=0, raw_word=words[0],
                        minimum_rpm=POSITION_RELATION['minimum_rpm'])
         proof = dict(evidence=POSITION_RELATION, receipt=receipt, checks=[])
         out = dict(over_limit=0, trials=[])
+        stops = {str(a): dict(ok=True, address=a, target=a, generation=5, host_serial=dict(known=True, generation=1),
+                              operation_id=200 + a, execution='acknowledged', outcome='observed')
+                 for a in (1, 2, 4)}
         detail = dict(cases_requested=['L1'], address=4, polls_only=False, cases=dict(L1=out),
-                      snapshots=dict(position_relation=proof, action_profile=pin, action_readback=pin),
+                      snapshots=dict(position_relation=proof, action_profile=pin, action_readback=dict(pin, id=900),
+                                     cleanup_stops=stops),
                       interlock=[], edges=[], lost_edge_windows=[])
         for i in range(3):
             trial = self.limit_trial()
             offset = 6000000 * i
+            trial['start_position'] += i * 1200
             for sample in trial['samples']:
+                sample['position_words'][1] += i * 1200
                 sample['outputs'] = int(sample['motion'] == 4)
                 sample['windows']['motion'] = [offset + us * 10000 for us in sample['windows']['motion']]
             for k in ('start_us', 'on_us', 'off_us'):
@@ -3312,19 +3444,27 @@ class LimitsOtherDrivesTest(unittest.TestCase):
             trial['off_us'] += 1000000
             trial['samples'][-2]['windows']['motion'] = [offset + 5100000, offset + 5110000]
             trial['samples'][-1]['windows']['motion'] = [offset + 5200000, offset + 5210000]
+            trial['before_reconcile'] = limits.flags(trial['samples'][-1])
             trial.update(index=i + 1, operation_id=123 + i, y0=2, over_limit=0, hold_ms=3000,
                          reconcile={'4': dict(stop='observed', stopped=True)},
                          recovery=dict(final=trial['before_reconcile']),
                          edges=[dict(at_us=offset + 800000, active=False), dict(at_us=offset + 2090000, active=True)])
-            trial['terminal'].update(generation=5, operation_id=123 + i)
+            trial['terminal'].update(generation=5, operation_id=123 + i, command='move-relative', native_rpm=60,
+                                     host_serial=dict(known=True, generation=1))
             trial['terminal']['trigger_evidence'].update(response_confirmed=True, latest_us=trial['start_us'])
             trial['phases'] = limits.phase_flags(trial['samples'], trial['on_us'], trial['off_us'])
             trial['analysis'] = limits.stop.classify(trial)
             proof['checks'].append(dict(binding, current=words, now_us=offset + 35))
             detail['edges'].extend(trial['edges'])
             relay = dict(on_us=trial['on_us'], active=True, hold_ms=3000)
-            detail['interlock'].append(dict(decision='admit', output='relay2', named=dict(operation_id=123 + i),
-                                            on=dict(outputs=dict(relay2=relay))))
+            member = limits.named(4, 'positive', 123 + i, dict(io_read={}, between=[]))
+            detail['interlock'].append(dict(decision='admit', output='relay2', terminal='x1', named=member,
+                                            input_agreement='PASS', declaration_agreement='PASS',
+                                            ordering=dict(problems=[]), on=dict(outputs=dict(relay2=relay)),
+                                            participants=[dict(address=a, decision='admit') for a in (1, 2, 4)],
+                                            age_at_on_ms={'1': {'io': 200, 'read-state': 180},
+                                                          '2': {'io': 120, 'read-state': 90},
+                                                          '4': {'io (pre-start)': 1400, 'read-state': 50}}))
             out['trials'].append(trial)
         run = scenarios._Run(plan, Mock())
         limits.case_verdicts(run, 'L1', detail, None)
@@ -3333,8 +3473,14 @@ class LimitsOtherDrivesTest(unittest.TestCase):
             word = scenarios.records.baseline_field(baseline, 4, key)['value']
             run.field(dict(key=key, drive=4), baseline=word, ending=word, restored=True)
         drives = [dict(d, enabled=True, stopped=True, alarm=False) for d in plan['drives']]
-        ending = dict(drives={str(d['address']): dict(state=dict(ok=True, enabled=True, running=False, raw_speed=0,
-                                                                 raw_alarm=0, alarm_flag=False)) for d in drives})
+        ending = dict(drives={})
+        settled = detail['snapshots']['after_restore'] = {}
+        for a in (1, 2, 4):
+            position = [0, trial['before_reconcile']['position'] if a == 4 else 0]
+            settled[str(a)] = dict(operation_id=300 + a, binding=[a, 5, 1], position_words=position)
+            state = dict(ok=True, operation_id=400 + a, enabled=True, released=False, running=False, raw_inputs=0,
+                         raw_speed=0, position_words=position, raw_alarm=0, alarm_flag=False)
+            ending['drives'][str(a)] = dict(io=baseline['drives'][str(a)]['reads']['io']['raw'], state=state)
         folder = fakes.run_folder(root, '2026-12-28_wb11_simulated', scenario=plan, cases=cases, ending=ending,
                                   restoration=dict(fields=list(run.fields.values()), drives=drives))
         folder.write_json('limits.json', detail)
@@ -3356,8 +3502,15 @@ class LimitsOtherDrivesTest(unittest.TestCase):
             with patch.object(scenarios, '_preflight', side_effect=probe.BenchError('reached preflight')), \
                     self.assertRaisesRegex(probe.BenchError, 'reached preflight'):
                 scenarios._limits(Mock(), args, {}, scenarios._Run(plan, Mock()), fakes.BASELINE)
+            console = PositionBench()
+            console.settings[4]['config']['subdivision'] = 2000
+            with patch.object(limits, 'soft_snapshots') as pin, self.assertRaisesRegex(probe.BenchError, 'configuration'):
+                scenarios._limits(console, args, {}, scenarios._Run(plan, Mock()), fakes.BASELINE)
+            pin.assert_not_called()
             for failure in ('pilot', 'duplicate', 'wrong mode', 'not stopped', 'Y0', 'edge', 'window', 'binding',
-                            'failed restore', 'drift', 'missing receipt', 'wrong image'):
+                            'failed restore', 'drift', 'missing receipt', 'expired', 'serial', 'wrong terminal',
+                            'peer', 'missing cleanup', 'stop binding', 'idle binding', 'lost position',
+                            'wrong motion', 'wrong image'):
                 bad = copy.deepcopy(detail)
                 trials = bad['cases']['L1']['trials']
                 if failure == 'pilot':
@@ -3382,6 +3535,24 @@ class LimitsOtherDrivesTest(unittest.TestCase):
                     trials[2]['samples'][-1]['inputs'] = 2
                 elif failure == 'missing receipt':
                     del bad['snapshots']['position_relation']['receipt']
+                elif failure == 'expired':
+                    bad['snapshots']['position_relation']['receipt']['maximum_age_us'] = 1
+                elif failure == 'serial':
+                    trials[1]['terminal']['host_serial'] = dict(known=True, generation=2)
+                elif failure == 'wrong terminal':
+                    bad['interlock'][1]['named']['terminal'] = 'x2'
+                elif failure == 'peer':
+                    bad['interlock'][1]['input_agreement'] = 'FAIL'
+                elif failure == 'missing cleanup':
+                    bad['snapshots']['cleanup_stops'] = {}
+                elif failure == 'stop binding':
+                    bad['snapshots']['cleanup_stops']['2']['generation'] += 1
+                elif failure == 'idle binding':
+                    bad['snapshots']['after_restore']['4']['binding'][2] += 1
+                elif failure == 'lost position':
+                    trials[2]['start_position'] -= 100
+                elif failure == 'wrong motion':
+                    trials[0]['terminal']['native_rpm'] = 90
                 else:
                     args.firmware = ROOT / 'README.md'
                 (folder / 'limits.json').write_text(json.dumps(bad), encoding='utf-8')
@@ -3490,26 +3661,20 @@ class LimitsOtherDrivesTest(unittest.TestCase):
                 move.assert_called_once()
 
     def test_s4_pins_first_reads_and_aborts_before_reverse_on_bad_flag(self):
-        live = self.live(2)
-        live.baseline = scenarios.records.load_baseline()
-        home = dict(operation_id=1, homing_parameters=dict(raw_method=24, raw_search_speed=120, raw_return_speed=60,
-                                                           raw_ramp_time=100, raw_offset_words=[0, 0], raw_auxiliary=0))
-        velocity = dict(operation_id=2, velocity_parameters=dict(raw_speed=120, raw_acceleration_time=100,
-                                                                 raw_deceleration_time=100))
-        config = dict(config=dict(raw=dict(over_limit_stop=0)))
-        live.checked = Mock(side_effect=[config, home, velocity, config, dict(home, operation_id=3),
-                                         dict(velocity, operation_id=4), config])
-        with patch.object(limits.records, 'use_drive'), patch.object(limits, 'soft_setup'), \
+        args = self.args('--address', '2', '--polls-only', '--cases', 'S4')
+        live = limits.Live(PositionBench(2), Mock(), fakes.BASELINE, args, {}, 1, 'S4')
+        with patch.object(limits, 'soft_setup'), \
                 patch.object(limits, 'bind', return_value={}), patch.object(limits, 'unbind') as exit_limit, \
                 patch.object(limits, 'soft_velocity', return_value=dict(rpm=60, end=None)) as speed:
             limits.soft_snapshots(live)
+            first = copy.deepcopy(live.snapshots)
             limits.soft_snapshots(live)
             with self.assertRaisesRegex(probe.BenchError, 'stop not confirmed'):
                 limits.run_soft_velocity(live, 0)
             speed.assert_called_once_with(live, 60)
             exit_limit.assert_not_called()
-        self.assertEqual(live.snapshots['home']['operation_id'], 1)
-        self.assertEqual(live.snapshots['velocity']['operation_id'], 2)
+        self.assertEqual(live.snapshots, first)
+        self.assertLess(first['home']['operation_id'], first['velocity']['operation_id'])
         self.assertIsNone(live.partial_velocity['runs'][0]['velocity']['end'])
 
     def test_s4_auxiliary_preflight_must_not_consume_first_home_slot(self):
@@ -3520,16 +3685,17 @@ class LimitsOtherDrivesTest(unittest.TestCase):
         console = Mock(synchronized=True)
         reads = []
         idle = dict(ok=True, state_blocks=[dict(block=1, raw_inputs=0)])
-        config = dict(ok=True, config=dict(raw=dict(over_limit_stop=0, soft_limit_enable=0)))
+        binding = dict(ok=True, address=4, target=4, generation=21, host_serial=dict(known=True, generation=1))
+        config = dict(binding, operation_id=3806, config=dict(raw=dict(over_limit_stop=0, soft_limit_enable=0)))
 
         def command(name, **kwargs):
             if name == 'home-read':
                 reads.append(3807 if not reads else 3815)
-                return dict(ok=True, operation_id=reads[-1], homing_parameters=dict(
+                return dict(binding, operation_id=reads[-1], homing_parameters=dict(
                     raw_method=24, raw_search_speed=120, raw_return_speed=60, raw_ramp_time=100,
                     raw_offset_words=[0, 0], raw_auxiliary=0))
             if name == 'velocity-read':
-                return dict(ok=True, operation_id=3816, velocity_parameters=dict(
+                return dict(binding, operation_id=3816, velocity_parameters=dict(
                     raw_speed=120, raw_acceleration_time=100, raw_deceleration_time=100))
             return config
 

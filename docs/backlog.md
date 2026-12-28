@@ -47,7 +47,7 @@ A completed assignment can still have open qualification work.
 
 ## Drive 4 and the bench
 
-**Stage 05 · Partial.** [Recovery](reports/2026-12-27_offline_followup.md#bench-recovery)
+**[Stage 05 · Blocked](reports/2026-12-28_ess_05_review.md).** [Recovery](reports/2026-12-27_offline_followup.md#bench-recovery)
 verified binding 21 and restored drive 4 home RAM once from the first
 read, 3807. The [failed S4 session](reports/2026-12-26_ess_05.md)
 had requested the evicted second read, 3815. The fresh comparison,
@@ -55,9 +55,11 @@ three stops and S4 mode 0 passed. The final check matched all 573 fields.
 
 **Open · L1 refused before transmission.** The earlier five-word
 profile stage revoked drive 4's start-speed qualification. Obtain
-independent evidence for the minimum rpm. Use the
+independent evidence for the minimum rpm and activation of word 30
+on this drive and configuration, even if the RAM guard clears. Use the
 [checked install](bench_scenarios.md#selected-position-evidence) on the
-current binding with the exact layout. Repeat L1 before mode 1. See the
+current binding with the exact layout. Require three drive 4 L1 mode 0
+passes at both levels and verified cleanup before separate S4 mode 1. See the
 [regression](reports/2026-12-27_offline_followup.md#bench-regression).
 Keep S3 and S6 traffic and standstill checks open on hardware.
 Stage 04 still needs the drive 1
@@ -289,8 +291,11 @@ were refused locally. S4 mode 0 observed both overtravel flags in
 separate trials. The six-count shift after enable needs synchronized
 position evidence. L4 used `0x0017 = 1` on the stage 05 image. Earlier
 [S4 mode 1 runs](reports/2026-11-19_wired_bench_11_limits.md) used
-other images. L9 is plan-only until per-member restoration
-is proven.
+other images. The [review](reports/2026-12-28_ess_05_review.md#offline-repairs)
+checks the prior run, first source IDs, target and serial generations,
+exact readbacks and repeated idle positions in software. Requalify on
+the actual image. L9 stays plan-only until stage 11 verifies per-member
+readiness and six-word profile restoration, including aborts.
 
 - [L5b and S5](ess_input_start.md#starting-away-from-a-limit) have no
   drive response evidence. One requires a second ON while a limit is
@@ -544,9 +549,12 @@ expected result of a check.
 
 | Matrix | Rows | PASS | NOT_RUN | FAIL | REFUSED | INDETERMINATE |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| [Arduino](reports/2026-12-20_ess_01/arduino_matrix.md) | 2,537 | 1,642 | 844 | 21 | 18 | 12 |
+| [Arduino](reports/2026-12-20_ess_01/arduino_matrix.md) | 2,540 | 1,649 | 840 | 21 | 18 | 12 |
 | [ESP-IDF](reports/2026-12-20_ess_01/idf_matrix.md) | 1,720 | 695 | 1,025 | 0 | 0 | 0 |
 
+These totals include the stage 09 and 10 observations and three
+[27 December S4 observations](reports/2026-12-28_ess_05_records.json).
+Keep the original S4 and home restore failures.
 The five new pair cases per image remain NOT_RUN. Two existing pair
 keys gained software implementations. The three stage 14 Arduino passes record only the address guard flags
 in [one historical inspection](reports/2026-12-27_ess_14_records.json).

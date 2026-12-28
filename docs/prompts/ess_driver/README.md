@@ -17,7 +17,7 @@ bench access. No G0 implementation remains in the picker.
 | Runner order | Stage and disposition |
 | --- | --- |
 | 1–2 | [09](09_persistence.md) rechecks the [SAVE witness and quiet interval](../../reports/2026-12-27_ess_17_18_audit.md) before S0. [10](10_transport.md) covers transport and discovery. Neither requires L1. |
-| 3 | Resume [05](05_terminals.md) at review. Check the [recovery](../../reports/2026-12-27_offline_followup.md#bench-recovery) and [readiness audit](../../reports/2026-12-27_ess_13_14_audit.md). Never repeat the original inverse. Drive 4 L1 still needs an independent minimum speed. Require L1 before S4 mode 1. |
+| 3 | [05](05_terminals.md) is [blocked on drive 4 L1 evidence](../../reports/2026-12-28_ess_05_review.md#resume-conditions). Preserve the [recovery](../../reports/2026-12-27_offline_followup.md#bench-recovery) and [readiness audit](../../reports/2026-12-27_ess_13_14_audit.md). Never repeat the original inverse. Require three qualifying L1 trials before separate S4 mode 1. |
 | 4–5 | [06](06_position_records.md) and [07](07_velocity.md) need a reviewed disposition for 05. Recheck the [PT return and abort path](../../reports/2026-12-27_ess_15_16_audit.md) before reopening affected trials. |
 | 6–7 | [08](08_tuning.md) retains the tuning exclusions and interrupted review. [11](11_bus.md) needs the 10 results and the group readiness evidence. |
 | 8 | [12](12_qualification.md) runs last. Check all 17 prerequisite outcomes, including the exclusions from 04 and the physical work left by the G0 audits. |
@@ -104,7 +104,7 @@ record that blocker. Continue independent cases with explicit exclusions.
 | 04 | Blocked | [26 December acceptance](../../reports/2026-12-26_ess_04.md) · COM13 access returned in 05. Fresh baseline, stop checks and H0/H7/H8/H9 still needed for 04. H10 refused. |
 | 09 | Complete | [Communication, SAVE and restart](../../reports/2026-12-27_ess_09.md#independent-review) · Both frontend simulations and G1 S0 passed. Host checks reject partial tables. Physical restart and factory cases remain deferred. |
 | 10 | Complete | [28 December transport review](../../reports/2026-12-28_ess_10.md#independent-review) · D2 drive evidence with host FAIL and verified offline restoration, D3 PASS on retained Arduino. Late-byte fix verified in simulation. Electrical timing, unknown senders and consumer backend qualification remain open. |
-| 05 | Partial | [26 December terminals](../../reports/2026-12-26_ess_05.md) · [27 December recovery](../../reports/2026-12-27_offline_followup.md#bench-recovery) and S4 mode 0 passed. L1 refused before transmission. Require independent speed evidence and successful L1 before mode 1. |
+| 05 | Blocked | [26 December terminals](../../reports/2026-12-26_ess_05.md) · [27 December recovery](../../reports/2026-12-27_offline_followup.md#bench-recovery) and S4 mode 0 passed. [28 December review](../../reports/2026-12-28_ess_05_review.md) · L1 refused before TX. Need independent minimum rpm and activation evidence for drive 4 word 30, then three L1 passes before S4 mode 1. L9 stays plan-only. |
 | 06 | Blocked | [PT records reviewed 27 December](../../reports/2026-12-26_ess_06.md) · Offline checks passed. Prove same-drive return restoration, abort cleanup and group readiness before live trials. |
 | 07 | Pending | PV, transitions and limit interactions |
 | 08 | Blocked | [27 December tuning](../../reports/2026-12-27_ess_08.md) · Qualify returns, start speed and setting effects separately. Keep T12 FAIL. |

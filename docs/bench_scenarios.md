@@ -831,14 +831,21 @@ See the [stage 13 caller inventory](reports/2026-12-27_ess_13.md#callers).
 (`scripts/bench_limits.py`). The position soft-limit flow runs first,
 then S4, then physical cases in the order requested.
 The [27 December regression](reports/2026-12-27_offline_followup.md#bench-regression)
-passed S4 mode 0. Drive 4 needs [independent start-speed evidence](#selected-position-evidence) and
-a separate L1 run at `--over-limit 0` before S4 mode 1. Require three
-completed trials with both evidence levels and verified cleanup.
-The runner defers drive 4 mode 1 before opening a port. Stage 05 owns
-the prior-run check before enabling that case.
-The [mixed selection](reports/2026-12-27_ess_prompt_review.md#trigger-and-limit-checks)
-would run S4 first. The evidence option requires a single case. A single
-PASS or a polls-only run cannot qualify mode 1.
+passed S4 mode 0. [Drive 4 L1 remains blocked](reports/2026-12-28_ess_05_review.md#resume-conditions).
+Require [independent minimum rpm and activation evidence](#selected-position-evidence)
+for word 30 on that drive and configuration even if the RAM guard is clear.
+
+Use `--cases L1 --over-limit 0 --position-relation PATH` alone. Keep the
+default three trials. Require both evidence levels on every trial and
+verified restoration. Only a separate `--cases S4 --over-limit 1 --polls-only`
+run can use `--l1-run FOLDER` pointing to the completed run on the same
+image. Recheck S4 mode 0 on a changed image. Review the external source,
+baseline, actual firmware and all live gates before use.
+
+The planner checks the prior folder before port access. Setup repeats
+the check before any change. The [mixed selection](reports/2026-12-27_ess_prompt_review.md#trigger-and-limit-checks)
+would run S4 first. Neither argument order, a single PASS nor polls
+alone qualifies drive 4 for mode 1.
 L1-L4, L6 and L7 assert `relay2` (X1) or `relay1`
 (X2) during a move or velocity run. D14 checks the named running member
 with effect `limit`. Only its reserved pre-start I/O words may be up to
@@ -848,7 +855,9 @@ each relay on stopped drives. L5a requires the matching terminal refusal,
 operation ID zero and the same decoded traffic count before and after
 each sign of move and velocity. On unexpected admission send the fast
 stop before collecting the start result. End the trial.
-L9 is plan-only until every group profile can be pinned and restored.
+L9 is plan-only. The plan reports a refusal and live execution stops
+before port access. Require readiness and verified restoration of each
+member's original six words, including on abort.
 Limits refuse `--leave-profile`.
 
 Check the full hold, matching OFF, input clearance, motion bits 3–6,
@@ -873,8 +882,11 @@ readings at the same position before the flag exit. Pin the first
 home and applicable velocity reads on that binding before auxiliary
 preflight. Later home reads can evict a second snapshot. Restore
 `0x0018` first, then the pairs and
-auxiliary. Check each planned homing, velocity and profile restore
-against its original words. A failed cleanup fails the run.
+auxiliary. Check the first IDs, original words, target binding and host
+serial generation before restoring. Require the exact receipt and a new
+independent read. Verify outputs off, idle inputs, repeated standstill,
+position and restored I/O on all three before reselection. Hold selection
+on failure. Never retry an uncertain write. A failed cleanup fails the run.
 Each trial and soft flow starts only with 4 MiB and 6000 records of evidence
 left. A full L1, L3 and S4 series uses about 20000 records, so run it with
 `--evidence-mib 64 --evidence-records 200000`.

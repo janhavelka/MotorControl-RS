@@ -2379,7 +2379,6 @@ def _prerequisites(console, step: dict, *, timeout_s: float, check=None) -> dict
             out["profile"] = motion.profile_snapshot(console, "read", timeout_s=timeout_s)
             if check is not None:
                 check(out)
-            out["profile"] = {k: v for k, v in out["profile"].items() if k in ("original", "current", "session_ok")}
         return out
     out["config"] = _ok(console, "read-config", address=address, timeout_s=timeout_s)
     out["state"] = probe.observe_stopped(console, address=address, timeout_s=timeout_s)
@@ -2426,13 +2425,18 @@ class PrerequisiteError(BenchError):
     """The ordinary write has not been submitted."""
 
 
-def apply_write(console, step: dict, *, timeout_s=5.0, check=None) -> dict:
+def apply_write(console, step: dict, *, timeout_s=5.0, check=None, binding=None) -> dict:
     """One ordinary write of the step's target after its fresh prerequisites
     and stated facts (``check`` as in ``_prerequisites``). Returns the
     outcome; never retries."""
     outcome = {"text": step["write"]["text"], "target": step["target"]}
     try:
-        outcome["prerequisites"] = _summary(_prerequisites(console, step, timeout_s=timeout_s, check=check))
+        reads = _prerequisites(console, step, timeout_s=timeout_s, check=check)
+        if binding:
+            check_restore_reads(reads, binding)
+        if "profile" in reads:
+            reads["profile"] = {k: v for k, v in reads["profile"].items() if k in ("original", "current", "session_ok")}
+        outcome["prerequisites"] = _summary(reads)
     except BenchError as error:
         raise PrerequisiteError(str(error)) from error
     result = call(console, step["write"], timeout_s=timeout_s)
@@ -2487,7 +2491,43 @@ def _target(step: dict):
     return step["baseline"]
 
 
-def snapshot_restore(console, step: dict, snapshots: dict, *, timeout_s=5.0) -> dict:
+def read_binding(reply, address, expected=None):
+    """Keep the selected target and host serial generation across a parameter restore."""
+    host = reply.get("host_serial") or {}
+    binding = (reply.get("address"), reply.get("generation"), host.get("generation"))
+    if (reply.get("ok") is not True or binding[0] != address or reply.get("target") != address
+            or host.get("known") is not True or any(type(n) is not int or n <= 0 for n in binding)
+            or type(reply.get("operation_id")) is not int or reply["operation_id"] <= 0
+            or expected is not None and binding != expected):
+        raise BenchError("drive %d read has missing or changed binding" % address)
+    return binding
+
+
+def check_selection(wiring, binding):
+    if (wiring.get("address"), wiring.get("generation")) != binding[:2] or wiring.get("target") != binding[0]:
+        raise BenchError("selected drive or binding changed")
+
+
+def check_restore_reads(reads, binding):
+    """Recheck the ordinary setter's own prerequisite reads before dispatch."""
+    for key in ("identity", "io", "group", "config", "state"):
+        if key in reads:
+            read_binding(reads[key], binding[0], binding)
+    if "facts" in reads:
+        for key in ("config", "state"):
+            read_binding(reads["facts"][key], binding[0], binding)
+    state = reads.get("facts", reads).get("state")
+    if state and (not probe.drive_reported_stopped(state) or _blocks(state).get(1, {}).get("raw_inputs") != 0):
+        raise BenchError("drive no longer idle before the setting")
+    if "profile" in reads:
+        profile = reads["profile"]
+        if ((profile.get("address"), profile.get("binding_generation"), profile.get("serial_generation")) != binding
+                or profile.get("closure_qualified") is not True or profile.get("original") != profile.get("current")
+                or profile.get("restore_unsettled") or profile.get("execution_unknown")):
+            raise BenchError("restore profile binding changed or read unconfirmed")
+
+
+def snapshot_restore(console, step: dict, snapshots: dict, *, timeout_s=5.0, binding=None) -> dict:
     """One `home restore` / `velocity restore` of the run's snapshot, polled to
     its end. Never resent; an unknown write stays unknown until a read."""
     name = step["snapshot"]
@@ -2496,8 +2536,13 @@ def snapshot_restore(console, step: dict, snapshots: dict, *, timeout_s=5.0) -> 
         raise BenchError("no %s snapshot of drive %d for the restore" % (name, step["drive"]))
     command = SNAPSHOT_ROUTES[name]["command"]
     # The restore needs fresh stopped state and configuration of the selected drive.
-    console.command("read-config", address=step["drive"], timeout_s=timeout_s)
-    console.command("read-state", address=step["drive"], timeout_s=timeout_s)
+    for name_read in ("read-config", "read-state"):
+        read = console.command(name_read, address=step["drive"], timeout_s=timeout_s)
+        if binding:
+            read_binding(read, step["drive"], binding)
+            if name_read == "read-state" and (not probe.drive_reported_stopped(read)
+                                               or _blocks(read).get(1, {}).get("raw_inputs") != 0):
+                raise BenchError("drive no longer idle before snapshot restore")
     reply = console.command(command, host_args=(str(source["operation_id"]),), timeout_s=timeout_s)
     out = {"admission": reply, "written": False, "uncertain": False}
     if not reply.get("ok"):
@@ -2509,15 +2554,22 @@ def snapshot_restore(console, step: dict, snapshots: dict, *, timeout_s=5.0) -> 
     out.update(final=reply, written=reply.get("execution") != "not_transmitted",
                uncertain=bool(reply.get("pending") or reply.get("unsettled") or reply.get("execution") == "unknown"),
                ok=bool(reply.get("session_ok")), error=reply.get("error"))
+    if binding and (not out["ok"] or reply.get("execution") != "acknowledged"
+                    or (reply.get("address"), reply.get("target_generation"), reply.get("serial_generation")) != binding
+                    or reply.get("snapshot_id") != source["operation_id"] or reply.get("readback_known") is not True
+                    or reply.get("words") != source["words"] or reply.get("readback") != source["words"]):
+        out["uncertain"] = True
     return out
 
 
-def _snapshot_read(console, step: dict, timeout_s: float):
+def _snapshot_read(console, step: dict, timeout_s: float, binding=None):
     """Current words of the step's window from a fresh read of the selected drive."""
     name = step["snapshot"]
     console.command("read-config", address=step["drive"], timeout_s=timeout_s)
     entry = read_group(console, step["drive"], SNAPSHOT_ROUTES[name]["read_command"].replace("-read", ""),
                        timeout_s=timeout_s)
+    if binding:
+        read_binding(entry.get("reply", {}), step["drive"], binding)
     raw = entry.get("raw")
     if raw is None:
         return None, entry
@@ -2527,7 +2579,7 @@ def _snapshot_read(console, step: dict, timeout_s: float):
     return [raw["raw_speed"], raw["raw_acceleration_time"], raw["raw_deceleration_time"]], entry
 
 
-def restore(console, plan: dict, *, timeout_s=5.0, snapshots=None) -> list:
+def restore(console, plan: dict, *, timeout_s=5.0, snapshots=None, binding=None) -> list:
     """Restore every planned field whose fresh value differs from the baseline.
 
     Writes only through the planned ordinary route (or bound experiment, or
@@ -2547,7 +2599,7 @@ def restore(console, plan: dict, *, timeout_s=5.0, snapshots=None) -> list:
                  "storage": "RAM", "reason": None, "written": False}
         results.append(entry)
         if stop:
-            entry["reason"] = "not attempted after an uncertain restoration write"
+            entry["reason"] = "not attempted after an earlier restoration failure"
             continue
         if step.get("requires_disabled_limits") and not any(
                 r["drive"] == step["drive"] and r["key"] == "drive.soft-limit" and
@@ -2570,9 +2622,14 @@ def restore(console, plan: dict, *, timeout_s=5.0, snapshots=None) -> list:
             else:
                 entry.update(restored=True, ending=step["baseline"])
             continue
-        use_drive(console, step["drive"], timeout_s=timeout_s)
+        if binding:
+            if step["drive"] != binding[0]:
+                raise BenchError("restore plan would change the selected binding")
+            check_selection(_ok(console, "wiring", timeout_s=timeout_s), binding)
+        else:
+            use_drive(console, step["drive"], timeout_s=timeout_s)
         if step["route"] == "snapshot":
-            current, _ = _snapshot_read(console, step, timeout_s)
+            current, _ = _snapshot_read(console, step, timeout_s, binding)
             entry.update(key="%s.window" % step["snapshot"], baseline=step.get("words"), before=current)
             if current is None:
                 entry["reason"] = "current words unknown; no write"
@@ -2581,13 +2638,13 @@ def restore(console, plan: dict, *, timeout_s=5.0, snapshots=None) -> list:
                 entry.update(ending=current, restored=True, reason="already equal to the captured words; no write")
                 continue
             source_words = ((snapshots or {}).get(step["snapshot"]) or {}).get("words")
-            outcome = snapshot_restore(console, step, snapshots, timeout_s=timeout_s)
+            outcome = snapshot_restore(console, step, snapshots, timeout_s=timeout_s, binding=binding)
             entry["written"] = outcome["written"]
             entry["snapshot_words"] = source_words
             entry["write"] = {k: v for k, v in outcome.items() if k not in ("admission", "final")}
             entry["write"]["final"] = {k: (outcome.get("final") or {}).get(k) for k in
                                        ("operation_id", "snapshot_id", "words", "readback", "execution", "error")}
-            ending, _ = _snapshot_read(console, step, timeout_s)
+            ending, _ = _snapshot_read(console, step, timeout_s, binding)
             entry["ending"] = ending
             if outcome["uncertain"]:
                 entry.update(uncertain=True, reason="uncertain restore write; read back once, not replayed")
@@ -2628,9 +2685,11 @@ def restore(console, plan: dict, *, timeout_s=5.0, snapshots=None) -> list:
             outcome = {"written": bool(reply.get("ok")), "uncertain": _uncertain(reply), "text": step["write"].get("text")}
         else:
             try:
-                outcome = apply_write(console, step, timeout_s=timeout_s)
+                outcome = apply_write(console, step, timeout_s=timeout_s, binding=binding)
             except PrerequisiteError as error:
                 entry["reason"] = "prerequisites refused before the write: %s" % error
+                if binding:
+                    stop = True
                 continue
             except (BenchError, OSError) as error:
                 entry.update(uncertain=True, reason="restore command failed after handoff; no replay: %s" % error)

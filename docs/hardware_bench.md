@@ -2,10 +2,12 @@
 
 **Drive 4 is back at baseline.** The owner separately authorized the
 [27 December recovery and gated regression](reports/2026-12-27_offline_followup.md#bench-recovery).
-L1 remains blocked on independent start-speed evidence. The
+[L1 remains blocked](reports/2026-12-28_ess_05_review.md#resume-conditions)
+on independent minimum rpm and activation evidence for drive 4 word 30. The
 [offline plan](bench_scenarios.md#selected-position-evidence) checks the
 record format. Its synthetic example cannot qualify a physical drive. Keep mode 1
-deferred until L1 passes. The standing gates still apply.
+deferred until all three L1 trials pass at both levels and restoration
+is verified. The standing gates still apply.
 
 ## Fixture and standing authorization
 
