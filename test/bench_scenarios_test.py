@@ -2207,7 +2207,8 @@ import bench_limits as limits  # noqa: E402
 
 
 INSTALL = 'motion-profile-start-speed-relation'
-POSITION_RELATION = dict(fakes.START_RELATION, address=4, measured_at='synthetic T0')
+POSITION_RELATION = dict(fakes.START_RELATION, address=4, measured_at='synthetic T0',
+                         activation_evidence='synthetic activation witness')
 
 
 class PositionBench(fakes.FakeBench):
@@ -2481,6 +2482,11 @@ class GroupLayoutTest(unittest.TestCase):
 
 
 class PositionEvidenceTest(unittest.TestCase):
+    def test_drive_four_word_30_requires_activation_evidence(self):
+        relation = dict(POSITION_RELATION)
+        relation.pop("activation_evidence", None)
+        self.assertFalse(scenarios.position.matches(relation, 4, 30, relation["config"], relation["input_functions"]))
+
     def args(self, relation=None, address=4, *, case='L1', stop=False, extra_args=()):
         extra = []
         if relation is not None:

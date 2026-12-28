@@ -287,8 +287,9 @@ def arguments(argv=None):
                           (args.c4_rpm, ('velocity-jog-pv',)),
                           (args.c1_rows, ('velocity-jog-pv',)),
                           (args.v1_restore_relation, ('velocity-jog-pv',)),
-                          (args.position_relation, ('limits', 'stop-inputs', 'pt-segments') if
-                           args.scenario == 'pt-segments' and _position_cases(args) else ('limits', 'stop-inputs')),
+                          (args.position_relation, ('limits', 'stop-inputs', 'control-tuning', 'pt-segments') if
+                           args.scenario == 'pt-segments' and _position_cases(args) else
+                           ('limits', 'stop-inputs', 'control-tuning')),
                           (args.group_relations, ('input-start-shared', 'stop-inputs')),
                           (args.fields, ('control-tuning',)),
                           (args.delays, ('alarms-failures',)), (args.owner_present or None, ('alarms-failures', 'control-tuning')),
@@ -910,6 +911,9 @@ def _left_profile(write_list, reason):
 
 def _position_cases(args):
     """Selected-drive consumers only. A single record cannot qualify a group."""
+    if args.scenario == 'control-tuning':
+        return [cid for cid in args.cases or [] if bench_tuning.CASES[cid]['kind'] in
+                ('baseline', 'candidates', 'gains', 'threshold', 'closed-loop')]
     if args.scenario == 'pt-segments':
         if (args.drives and list(args.drives) != [args.address]) or {'P9', 'P10', 'P9s'}.intersection(args.cases or []):
             return []
@@ -957,7 +961,7 @@ def _position_plan(args, baseline, facts, plan):
         return
     stated['position_relation'] = relation
     if not all(position.matches(relation, address, profile[0], raw, functions) for raw in configs):
-        reason = 'start_speed_relation: need independent evidence matching the planned drive, word, config and inputs'
+        reason = 'start_speed_relation: need independent minimum and activation evidence matching the drive, word, config and inputs'
     elif relation['minimum_rpm'] > 60:
         reason = 'start_speed_above_request: trials use 60 rpm'
     elif limits and len(args.cases) != 1:
@@ -1006,6 +1010,22 @@ def folder_plan(args, baseline):
         module = bench_pt if name == 'pt-segments' else bench_velocity if name == 'velocity-jog-pv' else \
             bench_tuning if name == 'control-tuning' else bench_persistence if name == 'comm-persistence' else bench_alarms
         write_list, plan, cases, commands, bounds, expected, left = module.plan(args, baseline, facts)
+        if name == 'control-tuning':
+            address = args.address
+            relation = getattr(args, 'position_relation', None)
+            if any(records.stage_step(step) for step in plan['steps']):
+                reads = baseline['drives'][str(address)]['reads']
+                word = reads['motion-profile']['raw'][0]
+                required = address == records.FIXTURE['y0_owner'] and word == 30 or relation is not None
+                facts[str(address)].update(position_relation_required=required, position_layout_change=False,
+                                           position_relation=relation)
+                if required and (not position.matches(relation, address, word, reads['config']['raw'],
+                                                      reads['io']['raw'][1:5]) or relation['minimum_rpm'] > bench_tuning.M_RPM):
+                    plan['admissible'] = False
+                    plan['refused'].append(dict(drive=address, key='position_relation',
+                                                reason='tuning return needs independent minimum and activation evidence'))
+            elif relation:
+                raise probe.BenchError('position evidence requires a tuning case with serial returns')
         if name == 'pt-segments' and getattr(args, 'position_relation', None) is not None:
             relation = args.position_relation
             address = args.address
@@ -2934,6 +2954,12 @@ def _stop_restore(console, live, run, plan, timeout, owner=None, *, velocity_lay
         checked(console, 'velocity-limits', host_args=('reset',), timeout_s=timeout)
         bench_velocity.restore_layout(live)
     pin = live.snapshots.get('action_profile')
+    if isinstance(live, bench_tuning.Live) and live.pending_write:
+        raise probe.BenchError('unconfirmed %s; no restoration writes' % live.pending_write)
+    if live.snapshots.get('tuning_profile'):
+        read, identity, _ = position.checked_profile(live, live.address)
+        bench_tuning.check_profile_source(live, read)
+        binding = (identity['address'], identity['binding_generation'], identity['serial_generation'])
     run.hold_selection = action_trial or velocity_layout or bool(pin) or bool(pins)
     if pins or limits:
         checked(console, 'motion-profile', host_args=('forget',), timeout_s=timeout)
@@ -3610,7 +3636,12 @@ def _tuning(console, args, record, run, baseline):
         raise probe.BenchError('I/O words differ from the baseline or declarations disagree; no write')
     live = bench_tuning.Live(console, run, baseline, args, timeout)
     if any(records.stage_step(step) for step in plan['steps']):
+        run.hold_selection = True
+        live.facts = scenario['facts']
         _pin_action_profile(live, plan, args.address)
+        pin = live.snapshots['action_profile']
+        live.snapshots['tuning_profile'] = pin
+        live.expected_profile = list(pin['original'])
     detail = {'cases_requested': list(args.cases), 'declarations': declarations['verdict']}
     error = None
     try:
@@ -3627,12 +3658,17 @@ def _tuning(console, args, record, run, baseline):
             run.hold_selection = True
             detail['unconfirmed_stop'] = live.last_stop
             run.deviations.append('fast stop unconfirmed; no replay or restoration writes')
+        elif live.pending_write:
+            run.hold_selection = True
+            detail['unconfirmed_write'] = live.pending_write
+            run.deviations.append('tuning write or source unconfirmed; no replay or restoration writes')
         elif console.synchronized:
             try:
                 detail['restoration'] = _stop_restore(console, live, run, plan, timeout, owner=args.address)
                 console.command('tuning-candidates', host_args=('reset',), timeout_s=timeout)
             except (Exception, KeyboardInterrupt) as caught:
                 run.deviations.append('restoration stopped: %s' % caught)
+        detail['stop_error'] = live.detail.get('stop_error')
         detail.update(events=live.events, snapshots=live.snapshots, views=len(live.views), samples=live.samples)
         run.folder.write_json('tuning.json', detail)
     for cid in args.cases:

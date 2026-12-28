@@ -319,6 +319,42 @@ class TuningGuardTest(unittest.TestCase):
         self.args = SimpleNamespace(address=4, cases=["T11"], timeout=5)
         self.live = tun.Live(self.console, mock.Mock(), {}, self.args, 5)
 
+    def test_unknown_setting_write_cannot_reach_the_outer_inverse(self):
+        baseline = records.load_baseline()
+        self.args.image_level = "21"
+        self.args.cases = ["T2"]
+        run = scenarios._Run(dict(cases=[dict(id="T2")], restoration_plan=dict(admissible=True, steps=[])),
+                             mock.Mock())
+
+        def cases(live, *args):
+            tun.write(live, "filters.arrival-window", 1)
+
+        with mock.patch.object(scenarios, "_preflight"), mock.patch.object(records, "read_drive", return_value={}), \
+                mock.patch.object(records, "check_declarations", return_value=dict(verdict="PASS")), \
+                mock.patch.object(records, "diff_fields", return_value=[]), mock.patch.object(records, "use_drive"), \
+                mock.patch.object(records, "apply_write", return_value=dict(written=False, uncertain=True)), \
+                mock.patch.object(records, "readback", return_value=(1, {})), \
+                mock.patch.object(tun, "run_cases", side_effect=cases), \
+                mock.patch.object(scenarios, "_stop_restore") as restore:
+            scenarios._tuning(self.console, self.args, {}, run, baseline)
+        restore.assert_not_called()
+        self.assertTrue(run.hold_selection)
+
+    def test_return_profile_source_replacement_blocks_the_second_move(self):
+        pin = {"address": 4, "binding_generation": 3, "serial_generation": 2, "id": 8,
+               "original": [30, 100, 100, 60, 0, 1], "current": [30, 100, 100, 60, 0, 1]}
+        self.live.snapshots["tuning_profile"] = pin
+        self.live.snapshots["action_profile"] = pin
+        self.live.expected_profile = pin["original"]
+        swapped = dict(pin, original=[30, 100, 100, 60, 0, 2])
+        with mock.patch.object(records, "use_drive") as select, \
+                mock.patch.object(tun, "position", create=True) as position, \
+                mock.patch.object(tun.motion, "profile_snapshot", return_value=swapped):
+            position.checked_profile.return_value = (swapped, {}, {})
+            with self.assertRaises(tun.probe.BenchError):
+                tun.motion_ready(self.live)
+            select.assert_not_called()
+
     def test_trial_and_cleanup_do_not_replay_a_lost_stop(self):
         for loss in (tun.probe.BenchError("lost"), dict(ok=False, execution="unknown"),
                      dict(ok=True, execution="unknown", outcome="observed")):

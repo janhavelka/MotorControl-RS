@@ -358,7 +358,7 @@ def prepared_stop(live):
 
 
 def require_settled(live):
-    if not isinstance(live, Live):
+    if "pending_write" not in vars(live):
         return
     if live.stop_unconfirmed or live.action_unconfirmed:
         raise probe.BenchError("unconfirmed action; no further writes")
@@ -395,7 +395,8 @@ def write_field(live, key, value, index=None, mappings=None, *, receipt=None, ex
     if key == "profile.start-speed" and expected_prior is not None:
         step["expected_prior"] = expected_prior  # Checked by records against the fresh profile.
         expected_prior = None
-    if isinstance(live, Live):
+    tracked = "pending_write" in vars(live)
+    if tracked:
         live.pending_write = key
     if key == "profile.start-speed":
         live.run.field(entry, baseline=step["baseline"], uncertain=True, restored=False, ending=None,
@@ -414,7 +415,7 @@ def write_field(live, key, value, index=None, mappings=None, *, receipt=None, ex
         raise probe.BenchError("write %s %s on %d: written %s uncertain %s readback %s" % (
             key, value, address, outcome["written"], outcome["uncertain"], ending))
     live.run.field(entry, ending=ending, uncertain=False, reason=None)
-    if isinstance(live, Live):
+    if tracked:
         live.pending_write = None
     return ending
 

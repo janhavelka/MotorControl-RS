@@ -12,9 +12,16 @@ import bench_records as records
 def matches(relation, address, word, config, functions):
     """Same explicit raw facts as V1, independent of V1's restore procedure."""
     return (records.start_speed_matches(relation, address, word, config, functions)
-            and set(relation) <= {"address", "raw_word", "minimum_rpm", "config", "input_functions", "evidence", "measured_at"}
+            and set(relation) <= {"address", "raw_word", "minimum_rpm", "config", "input_functions", "evidence",
+                                  "measured_at", "activation_evidence"}
+            and (address != records.FIXTURE["y0_owner"] or word != 30 or activation_known(relation))
             and ("measured_at" not in relation or
                  isinstance(relation["measured_at"], str) and bool(relation["measured_at"].strip())))
+
+
+def activation_known(relation):
+    source = (relation or {}).get("activation_evidence")
+    return isinstance(source, str) and bool(source.strip())
 
 
 def _refuse(address, reason):
