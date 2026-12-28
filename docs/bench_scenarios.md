@@ -598,7 +598,8 @@ apply to three bench drives. The application stores up to 15 members.
 
 ## Group position evidence
 
-Drive 4 lacks a measured minimum. Exclude its position trials under
+Drive 4 lacks a measured minimum and activation evidence for word 30.
+Exclude its position trials under
 [11](prompts/ess_driver/11_bus.md) and [12](prompts/ess_driver/12_qualification.md)
 until that input and a compatible firmware image are available. The
 older 1.2.0 image cannot install member evidence. This procedure
@@ -773,7 +774,8 @@ campaign, physical stop behavior or USB driver timing. See the
 
 Drive 4 L1 requires an independent minimum for its ordinary start word.
 Use `--position-relation PATH` for one selected position case in `limits`
-or `stop-inputs`, or a single-drive [PT return](#pt-segments-wired-bench-13).
+or `stop-inputs`, a single-drive [PT return](#pt-segments-wired-bench-13),
+or a tuning motion case.
 Use firmware with the [binding-checked install](cli_contract.md#qualification-routes).
 The file is one JSON object. The following **synthetic fixture is for planning
 and tests only**. Save it as `build/synthetic-l1.json` for this offline check.
@@ -784,6 +786,7 @@ and tests only**. Save it as `build/synthetic-l1.json` for this offline check.
   "raw_word": 30,
   "minimum_rpm": 47,
   "evidence": "SYNTHETIC ONLY - no calibration",
+  "activation_evidence": "SYNTHETIC ONLY - no activation observation",
   "measured_at": "synthetic",
   "config": {
     "direction": 0, "subdivision": 1000, "custom_node": 0,
@@ -1163,10 +1166,16 @@ After a confirmed start and reconciliation, retrace at most the measured
 The harness checks the fresh prior before the setter, the changed word
 before restoring and the terminal source against the admission check.
 Final settings checks are read-only. A mismatch needs separate resolution.
-An unconfirmed stop blocks replay and further restoration writes.
-Motion cases require the planned original profile. No automatic relation
-is supplied. Preserve partial trials and inspect the JSONL on an abort.
-The separate `0x0020` setter has no case here.
+An unconfirmed stop or write blocks replay and further restoration writes.
+Motion cases pin the original six-word profile and check the same binding
+and current words before each leg. At drive 4 word 30, supply
+`--position-relation PATH` with independent minimum rpm and activation
+evidence for the exact configuration and inputs. The record's
+`activation_evidence` field identifies the separate activation observation.
+The minimum must cover the 120 rpm return. A five-word inverse requires
+the owner's echo and a fresh six-word readback before selection changes.
+Preserve partial trials and inspect the JSONL on an abort. The separate
+`0x0020` setter has its own procedure.
 
 | Case | Work |
 | --- | --- |

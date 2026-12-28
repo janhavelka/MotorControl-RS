@@ -273,6 +273,19 @@ class MultiTests(unittest.TestCase):
         record = multi.scenario_record(args, {"path": "x", "sha256": "0" * 64}, "c", baseline)
         self.assertEqual([c["id"] for c in record["cases"]], ["G3", "G4"])
         self.assertNotIn("R1 per drive", " ".join(record["commands"]))
+        with self.assertRaisesRegex(multi.probe.BenchError, "independent minimum and activation"):
+            multi.check_motion_evidence(record, baseline)
+        reads = baseline["drives"]["4"]["reads"]
+        relation = dict(address=4, raw_word=30, minimum_rpm=47, config=reads["config"]["raw"],
+                        input_functions=reads["io"]["raw"][1:5], evidence="synthetic control")
+        for activation in (None, "synthetic activation witness"):
+            args.group_relations = {4: dict(relation, activation_evidence=activation)}
+            if activation is None:
+                with self.assertRaises(multi.probe.BenchError):
+                    multi.scenario_record(args, record["image"], "c", baseline)
+            else:
+                planned = multi.scenario_record(args, record["image"], "c", baseline)
+                multi.check_motion_evidence(planned, baseline)
         r1 = multi.scenario_record(multi.arguments(base + ["--cases", "R1"]), record["image"], "c", baseline)
         self.assertNotIn("group plan submit", " ".join(r1["commands"]))
         self.assertEqual({(e["drive"], e["key"]) for e in record["write_list"]},
@@ -471,6 +484,7 @@ class DeclarationConsole(ProfileConsole):
     def evidence(self, address, rpm=47, functions=None):
         raw = self.live.baseline["drives"][str(address)]["reads"]["config"]["raw"]
         return dict(address=address, raw_word=30, minimum_rpm=rpm, evidence="synthetic control",
+                    activation_evidence="synthetic activation witness",
                     config=raw, input_functions=functions or self.functions)
 
     def supply(self, address, rpm=47, functions=None):

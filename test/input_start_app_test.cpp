@@ -1643,6 +1643,10 @@ void testPtTriggerChecks() {
     done();
     assert(result().outcome == Outcome::ATTRIBUTED && result().positionChange == 300 && !result().runningObserved);
     assert(result().changeStartUs <= session().onUs && result().changeEndUs > session().onUs);
+    // P6: the original arm cannot send a second edge, even after settlement.
+    const auto starts = d.starts;
+    refusedBeforeTx("@35 arm trigger " + std::to_string(id) + " mosfet1 50\n", "already_triggered");
+    assert(d.starts == starts && result().outcome == Outcome::ATTRIBUTED);
     assert(releaseOperation(id));
     // A second run after one edge: SECOND_START, never a retrigger.
     ptFacts(1, 3);

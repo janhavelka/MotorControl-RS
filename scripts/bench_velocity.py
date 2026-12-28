@@ -358,7 +358,7 @@ def prepared_stop(live):
 
 
 def require_settled(live):
-    if "pending_write" not in vars(live):
+    if "pending_write" not in vars(live) or "action_unconfirmed" not in vars(live):
         return
     if live.stop_unconfirmed or live.action_unconfirmed:
         raise probe.BenchError("unconfirmed action; no further writes")
@@ -395,14 +395,19 @@ def write_field(live, key, value, index=None, mappings=None, *, receipt=None, ex
     if key == "profile.start-speed" and expected_prior is not None:
         step["expected_prior"] = expected_prior  # Checked by records against the fresh profile.
         expected_prior = None
-    tracked = "pending_write" in vars(live)
+    tracked = "pending_write" in vars(live) and "action_unconfirmed" in vars(live)
     if tracked:
         live.pending_write = key
     if key == "profile.start-speed":
         live.run.field(entry, baseline=step["baseline"], uncertain=True, restored=False, ending=None,
                        reason="start-speed write unconfirmed; qualification unconfirmed")
-    outcome = records.apply_write(live.console, step, timeout_s=live.timeout,
-                                  check=check_prior if expected_prior is not None else None)
+    try:
+        outcome = records.apply_write(live.console, step, timeout_s=live.timeout,
+                                      check=check_prior if expected_prior is not None else None)
+    except records.PrerequisiteError:
+        if tracked and key != "profile.start-speed":
+            live.pending_write = None
+        raise
     if receipt is not None:
         reply = outcome["reply"]
         receipt.update(operation_id=reply.get("operation_id"), exact_restore_source=reply.get("exact_restore_source"))

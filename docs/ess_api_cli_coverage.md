@@ -242,6 +242,11 @@ readback failure remain open; passing later reads do not resolve them.
 
 ## Strict coverage matrix
 
+The [19 G0 crosswalk](reports/2026-12-28_ess_19.md#case-crosswalk) links
+the selected-drive return, tuning inverse and PT one-edge checks to the
+same owner on both frontends. These simulated checks leave the physical
+observations and image-specific companions intact.
+
 [Stage 16](reports/2026-12-27_ess_16.md) updates 22 existing PT keys per
 image. P3 checks this session's P1 and P3s checks P11. Slot and sentinel
 checks now include return and restoration. P2r still tests refusal only.

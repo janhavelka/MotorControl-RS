@@ -39,7 +39,7 @@ class EvidenceImports(unittest.TestCase):
 
         evidence = ["--position-relation", "unused.json"]
         for scenario in ("outputs", "position", "angle", "stop", "input-start-single", "input-start-shared",
-                         "position-interrupt", "pt-segments", "velocity-jog-pv", "alarms-failures", "control-tuning"):
+                         "position-interrupt", "pt-segments", "velocity-jog-pv", "alarms-failures"):
             error = io.StringIO()
             with self.subTest(scenario=scenario), redirect_stderr(error), self.assertRaises(SystemExit):
                 bench_scenarios.arguments(["--scenario", scenario, "--plan-only", *evidence])

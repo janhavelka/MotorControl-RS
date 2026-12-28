@@ -9574,10 +9574,10 @@
    "exclusion": "Need isolated POSITION_ERROR_ALARM_THRESHOLD candidate, matching prior words and checked same-drive restore"
   },
   "tuning_filters_update:POSITION_ARRIVAL_WINDOW": {
-   "exclusion": "Need isolated POSITION_ARRIVAL_WINDOW candidate, matching prior words and checked same-drive restore"
+   "exclusion": "T1 physical comparison needs an isolated POSITION_ARRIVAL_WINDOW candidate, matching prior words, readiness on both legs and checked same-drive restore"
   },
   "tuning_filters_update:ARRIVAL_TIME": {
-   "exclusion": "Need isolated ARRIVAL_TIME candidate, matching prior words and checked same-drive restore"
+   "exclusion": "T2 physical comparison needs an isolated ARRIVAL_TIME candidate, matching prior words, readiness on both legs and checked same-drive restore"
   },
   "tuning_filters_update:PULSE_MEAN_FILTER": {
    "exclusion": "Need isolated PULSE_MEAN_FILTER candidate, matching prior words and checked same-drive restore"
@@ -12030,7 +12030,7 @@
    "exclusion": "Need vendor meaning or instrumented isolated effect for LA-effect"
   },
   "control_settings_read:control read#start-speed-relation": {
-   "exclusion": "Need independently qualified 0020 raw to minimum rpm relation and activation point for this drive and configuration"
+   "exclusion": "Need independent minimum rpm and activation evidence for raw 0020, including drive 4 word 30 on the exact configuration and input layout"
   },
   "communication_setting:CUSTOM_NODE#D1": {
    "exclusion": "Historical node 20 activation passed on image T. Require owner switch and power access, current wiring view and checked saved rollback"

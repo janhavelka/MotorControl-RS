@@ -2487,6 +2487,21 @@ class PositionEvidenceTest(unittest.TestCase):
         relation.pop("activation_evidence", None)
         self.assertFalse(scenarios.position.matches(relation, 4, 30, relation["config"], relation["input_functions"]))
 
+    def test_tuning_motion_plan_needs_minimum_and_activation(self):
+        args = scenarios.arguments(['--scenario', 'control-tuning', '--firmware', str(ROOT / 'README.md'),
+                                    '--plan-only', '--image-level', '21', '--address', '4', '--cases', 'T3'])
+        for relation in (None, dict(POSITION_RELATION, minimum_rpm=None),
+                         dict(POSITION_RELATION, activation_evidence=' '),
+                         dict(POSITION_RELATION, minimum_rpm=121), POSITION_RELATION):
+            with self.subTest(relation=relation):
+                args.position_relation = relation
+                plan = scenarios.folder_plan(args, fakes.BASELINE)
+                self.assertEqual(plan['restoration_plan']['admissible'], relation == POSITION_RELATION)
+                self.assertEqual(plan['facts']['4']['position_relation'], relation)
+        args.cases = ['T11']
+        with self.assertRaisesRegex(probe.BenchError, 'tuning case with serial returns'):
+            scenarios.folder_plan(args, fakes.BASELINE)
+
     def args(self, relation=None, address=4, *, case='L1', stop=False, extra_args=()):
         extra = []
         if relation is not None:

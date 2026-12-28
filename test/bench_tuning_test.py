@@ -301,7 +301,7 @@ class TuningEvidenceTest(unittest.TestCase):
             self.assertIn("not_run", rows[0])
 
     def test_profile_read_never_invents_a_relation_or_forgets_the_original(self):
-        live = mock.Mock(snapshots={})
+        live = mock.Mock(snapshots={}, expected_profile=None)
         with mock.patch.object(tun.records, "use_drive"), mock.patch.object(
                 tun.motion, "profile_snapshot", return_value={"original": [30], "current": [30]}) as snapshot:
             tun.motion_ready(live)
@@ -323,37 +323,95 @@ class TuningGuardTest(unittest.TestCase):
         baseline = records.load_baseline()
         self.args.image_level = "21"
         self.args.cases = ["T2"]
+        self.console.command.return_value = dict(ok=True)
         run = scenarios._Run(dict(cases=[dict(id="T2")], restoration_plan=dict(admissible=True, steps=[])),
                              mock.Mock())
 
         def cases(live, *args):
-            tun.write(live, "filters.arrival-window", 1)
+            tun.write(live, "filters.deviation-threshold", 8)
 
         with mock.patch.object(scenarios, "_preflight"), mock.patch.object(records, "read_drive", return_value={}), \
                 mock.patch.object(records, "check_declarations", return_value=dict(verdict="PASS")), \
                 mock.patch.object(records, "diff_fields", return_value=[]), mock.patch.object(records, "use_drive"), \
-                mock.patch.object(records, "apply_write", return_value=dict(written=False, uncertain=True)), \
-                mock.patch.object(records, "readback", return_value=(1, {})), \
+                mock.patch.object(records, "apply_write", return_value=dict(written=False, uncertain=True)) as write, \
+                mock.patch.object(records, "readback", return_value=(8, {})), \
                 mock.patch.object(tun, "run_cases", side_effect=cases), \
                 mock.patch.object(scenarios, "_stop_restore") as restore:
             scenarios._tuning(self.console, self.args, {}, run, baseline)
+        self.assertEqual(write.call_count, 1, run.deviations)
         restore.assert_not_called()
         self.assertTrue(run.hold_selection)
 
     def test_return_profile_source_replacement_blocks_the_second_move(self):
         pin = {"address": 4, "binding_generation": 3, "serial_generation": 2, "id": 8,
                "original": [30, 100, 100, 60, 0, 1], "current": [30, 100, 100, 60, 0, 1]}
-        self.live.snapshots["tuning_profile"] = pin
         self.live.snapshots["action_profile"] = pin
         self.live.expected_profile = pin["original"]
-        swapped = dict(pin, original=[30, 100, 100, 60, 0, 2])
+        swapped = dict(pin, original=[30, 100, 100, 60, 0, 2], start_speed_relation_required=False)
         with mock.patch.object(records, "use_drive") as select, \
-                mock.patch.object(tun, "position", create=True) as position, \
-                mock.patch.object(tun.motion, "profile_snapshot", return_value=swapped):
-            position.checked_profile.return_value = (swapped, {}, {})
-            with self.assertRaises(tun.probe.BenchError):
+                mock.patch.object(self.live, "checked", return_value=dict(address=4, target=4, generation=3)), \
+                mock.patch.object(tun.position, "checked_profile", return_value=(swapped, {}, {})) as read:
+            with self.assertRaisesRegex(tun.probe.BenchError, "source or binding changed"):
                 tun.motion_ready(self.live)
+            read.assert_called_once()
             select.assert_not_called()
+        self.assertEqual(self.live.pending_write, "tuning profile source")
+
+    def test_return_staging_requires_matching_own_terminal(self):
+        terminal = dict(operation_id=7, target=4, address=4, generation=3, host_serial=dict(generation=2),
+                        configuration_generation=5, move_kind="relative", effective_native=-2000, uncertain=False,
+                        execution="acknowledged", setup_execution="acknowledged", staging_applied=True,
+                        staging_words=[100, 100, 120, 65535, 63536])
+        for override in ({}, dict(address=2), dict(configuration_generation=6), dict(execution="unknown"),
+                         dict(staging_words=[100, 100, 120, 0, 2000])):
+            with self.subTest(override=override):
+                live = tun.Live(self.console, mock.Mock(), {}, self.args, 5)
+                base = [30, 100, 100, 120, 0, 2000]
+                live.expected_profile = base
+                live.move_configuration = 5
+                live.snapshots["action_profile"] = dict(address=4, binding_generation=3, serial_generation=2)
+                self.console.begin.return_value = SimpleNamespace(accepted=True, terminal=True, operation_id=7)
+                self.console.wait.return_value = dict(terminal, **override)
+                with mock.patch.object(live, "read_state", return_value=None):
+                    tun.relative(live, -2000, 120)
+                self.assertIsNone(live.move_configuration)
+                if override:
+                    self.assertIs(live.expected_profile, base)
+                    self.assertEqual(live.pending_write, "tuning move staging")
+                else:
+                    self.assertEqual(live.expected_profile, [30, *terminal["staging_words"]])
+                    self.assertIsNone(live.pending_write)
+
+    def test_cleanup_proves_pinned_profile_inverse_before_releasing_selection(self):
+        baseline = records.load_baseline()
+        original = baseline["drives"]["4"]["reads"]["motion-profile"]["raw"]
+        binding = dict(address=4, binding_generation=3, serial_generation=2, configuration_generation=5)
+        staged = [*original[:3], 120, 0, 2000]
+        pin = dict(binding, id=8, original=original, current=original)
+        read = dict(pin, id=12, current=staged)
+        end = dict(pin, id=14, configuration_generation=6, closure_qualified=True, saved=True)
+        for lost in (False, True):
+            with self.subTest(lost=lost):
+                run = mock.Mock(hold_selection=True)
+                live = tun.Live(self.console, run, baseline, self.args, 5)
+                live.snapshots["action_profile"] = pin
+                live.expected_profile = staged
+                self.console.command.return_value = dict(ok=True, execution="acknowledged", outcome="observed")
+                inverse = dict(end, id=13, delivered_us=200)
+                with mock.patch.object(tun, "profile_wiring"), mock.patch.object(records, "enabled_idle"), \
+                        mock.patch.object(tun.position, "checked_profile", side_effect=[
+                            (read, binding, {}), (end, dict(binding, configuration_generation=6), dict(started_us=210))
+                        ]), mock.patch.object(tun.motion, "restore_profile", return_value=inverse) as restore, \
+                        mock.patch.object(tun.motion, "profile_inverse_confirmed", return_value=not lost), \
+                        mock.patch.object(tun.motion, "profile_snapshot", return_value=end):
+                    if lost:
+                        with self.assertRaisesRegex(tun.probe.BenchError, "unconfirmed tuning profile inverse"):
+                            scenarios._stop_restore(self.console, live, run, dict(steps=[]), 5, owner=4)
+                    else:
+                        scenarios._stop_restore(self.console, live, run, dict(steps=[]), 5, owner=4)
+                restore.assert_called_once()
+                self.assertEqual(run.hold_selection, lost)
+                self.assertEqual(live.pending_write, "tuning profile inverse" if lost else None)
 
     def test_trial_and_cleanup_do_not_replay_a_lost_stop(self):
         for loss in (tun.probe.BenchError("lost"), dict(ok=False, execution="unknown"),
@@ -392,7 +450,10 @@ class TuningGuardTest(unittest.TestCase):
             observation = dict(raw=raw, positive_words=[0, 0], negative_words=[0, 0])
             index = {"driver": 1, "io": 5, "tuning.filters": 2}[read]
             raw[index] = prior
-            check({"io" if read == "io" else "group": dict(address=4, observation=observation)})
+            try:
+                check({"io" if read == "io" else "group": dict(address=4, observation=observation)})
+            except tun.probe.BenchError as error:
+                raise records.PrerequisiteError(str(error)) from error
             written.append(step["target"])
             return dict(written=True, uncertain=False)
 
@@ -499,6 +560,21 @@ class TuningGuardTest(unittest.TestCase):
                     with self.assertRaises(tun.probe.BenchError):
                         tun.move_m(live)
                     move.assert_called_once()
+
+    def test_unknown_staging_skips_brake_watch_and_return(self):
+        def move(live, steps, rpm):
+            live.pending_write = "tuning move staging"
+            return dict(execution="unknown"), []
+
+        with mock.patch.object(tun, "headroom"), mock.patch.object(tun, "motion_ready"), \
+                mock.patch.object(tun, "stopped_position", return_value=0), \
+                mock.patch.object(self.live, "view", return_value={"now_us": 100}), \
+                mock.patch.object(self.live, "read_state") as read, \
+                mock.patch.object(tun, "relative", side_effect=move) as relative:
+            with self.assertRaisesRegex(tun.probe.BenchError, "unconfirmed tuning move staging"):
+                tun.move_m(self.live, watch_brake_s=3)
+        read.assert_not_called()
+        relative.assert_called_once()
 
 
 class T12AnalysisTest(unittest.TestCase):

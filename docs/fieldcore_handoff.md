@@ -10,6 +10,11 @@ On 16 December 2026 the read-only review of FieldCore-node at `6cdcfb66`
 Arduino receive timing limit. The earlier review used `origin/rodtester`
 at `ada4482e` on 10 December. No FieldCore tests were rerun.
 
+The [19 closeout](reports/2026-12-28_ess_19.md) rechecked the module at
+`1e46e253`. The reference bench harness now checks a pinned position
+profile through tuning returns and restoration. The device module and its
+bus owner still own product motion and recovery evidence.
+
 The [RodTester index](../../FieldCore-node/docs/prompts/rodtester/README.md)
 records 01..17, native applications 18a/19a, software audit 20a and offline
 campaign preparation 21a/22a as implemented. Selected-target stages 18b/19b/20b

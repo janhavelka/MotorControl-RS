@@ -7592,14 +7592,14 @@
    "firmware": "0x0029",
    "level": "read back",
    "gate": "G1",
-   "exclusion": "Need isolated POSITION_ARRIVAL_WINDOW candidate, matching prior words and checked same-drive restore"
+   "exclusion": "T1 physical comparison needs an isolated POSITION_ARRIVAL_WINDOW candidate, matching prior words, readiness on both legs and checked same-drive restore"
   },
   "tuning_filters_update:ARRIVAL_TIME": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "read back",
    "gate": "G1",
-   "exclusion": "Need isolated ARRIVAL_TIME candidate, matching prior words and checked same-drive restore"
+   "exclusion": "T2 physical comparison needs an isolated ARRIVAL_TIME candidate, matching prior words, readiness on both legs and checked same-drive restore"
   },
   "tuning_filters_update:PULSE_MEAN_FILTER": {
    "drive": 1,
@@ -10804,7 +10804,7 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G3",
-   "exclusion": "Need independently qualified 0020 raw to minimum rpm relation and activation point for this drive and configuration"
+   "exclusion": "Need independent minimum rpm and activation evidence for raw 0020, including drive 4 word 30 on the exact configuration and input layout"
   },
   "communication_setting:CUSTOM_NODE#D1": {
    "drive": 2,

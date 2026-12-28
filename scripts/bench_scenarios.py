@@ -911,9 +911,6 @@ def _left_profile(write_list, reason):
 
 def _position_cases(args):
     """Selected-drive consumers only. A single record cannot qualify a group."""
-    if args.scenario == 'control-tuning':
-        return [cid for cid in args.cases or [] if bench_tuning.CASES[cid]['kind'] in
-                ('baseline', 'candidates', 'gains', 'threshold', 'closed-loop')]
     if args.scenario == 'pt-segments':
         if (args.drives and list(args.drives) != [args.address]) or {'P9', 'P10', 'P9s'}.intersection(args.cases or []):
             return []
@@ -1016,7 +1013,7 @@ def folder_plan(args, baseline):
             if any(records.stage_step(step) for step in plan['steps']):
                 reads = baseline['drives'][str(address)]['reads']
                 word = reads['motion-profile']['raw'][0]
-                required = address == records.FIXTURE['y0_owner'] and word == 30 or relation is not None
+                required = position.needs_activation(address, word) or relation is not None
                 facts[str(address)].update(position_relation_required=required, position_layout_change=False,
                                            position_relation=relation)
                 if required and (not position.matches(relation, address, word, reads['config']['raw'],
@@ -1024,7 +1021,7 @@ def folder_plan(args, baseline):
                     plan['admissible'] = False
                     plan['refused'].append(dict(drive=address, key='position_relation',
                                                 reason='tuning return needs independent minimum and activation evidence'))
-            elif relation:
+            elif relation is not None:
                 raise probe.BenchError('position evidence requires a tuning case with serial returns')
         if name == 'pt-segments' and getattr(args, 'position_relation', None) is not None:
             relation = args.position_relation
@@ -2919,6 +2916,10 @@ def _stop_restore(console, live, run, plan, timeout, owner=None, *, velocity_lay
         live.group = False
     if velocity_layout and (live.start_speed_state == 'uncertain' or live.pending_write):
         raise probe.BenchError('unconfirmed velocity setting; no replay or restoration writes')
+    if isinstance(live, bench_tuning.Live) and live.pending_write:
+        raise probe.BenchError('unconfirmed %s; no restoration writes' % live.pending_write)
+    if isinstance(live, bench_tuning.Live) and live.expected_profile is not None:
+        bench_tuning.profile_wiring(live)
     for address in addresses:
         if pv6:
             break  # PV6 already checked stable standstill on every drive.
@@ -2954,12 +2955,24 @@ def _stop_restore(console, live, run, plan, timeout, owner=None, *, velocity_lay
         checked(console, 'velocity-limits', host_args=('reset',), timeout_s=timeout)
         bench_velocity.restore_layout(live)
     pin = live.snapshots.get('action_profile')
-    if isinstance(live, bench_tuning.Live) and live.pending_write:
-        raise probe.BenchError('unconfirmed %s; no restoration writes' % live.pending_write)
-    if live.snapshots.get('tuning_profile'):
+    if isinstance(live, bench_tuning.Live) and live.expected_profile is not None:
         read, identity, _ = position.checked_profile(live, live.address)
         bench_tuning.check_profile_source(live, read)
         binding = (identity['address'], identity['binding_generation'], identity['serial_generation'])
+        if read['current'] != pin['original']:
+            live.pending_write = 'tuning profile inverse'
+            inverse = motion.restore_profile(console, timeout_s=timeout,
+                                             on_command=lambda _, args, reply: live.snapshots.update(tuning_inverse=reply))
+            if not motion.profile_inverse_confirmed(inverse, live.address, identity):
+                raise probe.BenchError('unconfirmed tuning profile inverse')
+            live.expected_profile = list(pin['original'])
+            final, ending, check = position.checked_profile(live, live.address)
+            bench_tuning.check_profile_source(live, final)
+            if (ending['configuration_generation'] != identity['configuration_generation'] + 1
+                    or check['started_us'] < inverse['delivered_us'] or final['id'] == inverse['id']):
+                raise probe.BenchError('unconfirmed tuning inverse readback')
+            live.pending_write = None
+        plan = dict(plan, steps=[s for s in plan['steps'] if not records.stage_step(s)])
     run.hold_selection = action_trial or velocity_layout or bool(pin) or bool(pins)
     if pins or limits:
         checked(console, 'motion-profile', host_args=('forget',), timeout_s=timeout)
@@ -3640,7 +3653,7 @@ def _tuning(console, args, record, run, baseline):
         live.facts = scenario['facts']
         _pin_action_profile(live, plan, args.address)
         pin = live.snapshots['action_profile']
-        live.snapshots['tuning_profile'] = pin
+        position.preflight(live, args.address, pin)
         live.expected_profile = list(pin['original'])
     detail = {'cases_requested': list(args.cases), 'declarations': declarations['verdict']}
     error = None

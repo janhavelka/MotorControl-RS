@@ -9,12 +9,16 @@ import bench_probe as probe
 import bench_records as records
 
 
+def needs_activation(address, word):
+    return address == records.FIXTURE["y0_owner"] and word == 30
+
+
 def matches(relation, address, word, config, functions):
     """Same explicit raw facts as V1, independent of V1's restore procedure."""
     return (records.start_speed_matches(relation, address, word, config, functions)
             and set(relation) <= {"address", "raw_word", "minimum_rpm", "config", "input_functions", "evidence",
                                   "measured_at", "activation_evidence"}
-            and (address != records.FIXTURE["y0_owner"] or word != 30 or activation_known(relation))
+            and (not needs_activation(address, word) or activation_known(relation))
             and ("measured_at" not in relation or
                  isinstance(relation["measured_at"], str) and bool(relation["measured_at"].strip())))
 

@@ -331,6 +331,7 @@ class Live(starts.Live):
         self.last_stop = None
         self.pending_write = None
         self.expected_profile = None
+        self.move_configuration = None
 
     def call(self, name, **kwargs):
         if self.stop_unconfirmed and name not in ("read-state", "release", "position-limits"):
@@ -362,6 +363,8 @@ def check_setter(live):
     if live.stop_unconfirmed or live.action_unconfirmed:
         raise probe.BenchError("unconfirmed action; no setting writes")
     velocity.require_settled(live)
+    if vars(live).get("expected_profile") is not None:
+        profile_wiring(live)
 
 
 def write(live, key, value):
@@ -384,6 +387,8 @@ def setter_step(live, key, value):
 def restore_check(live, key, value):
     """``tuning candidates check`` of one field and value after the same fresh
     reads and stated facts as the setter: the admission without a frame."""
+    if vars(live).get("expected_profile") is not None:
+        profile_wiring(live)
     records.use_drive(live.console, live.address, timeout_s=live.timeout)
     records._prerequisites(live.console, setter_step(live, key, value), timeout_s=live.timeout)
     group, _, name = key.partition(".")
@@ -419,24 +424,30 @@ def restore_field(live, key, base, proof, row):
 
 
 def check_profile_source(live, profile):
-    pin = live.snapshots["tuning_profile"]
+    pin = live.snapshots["action_profile"]
     if (any(profile.get(key) != pin[key] for key in ("address", "binding_generation", "serial_generation", "original"))
             or profile.get("current") != live.expected_profile):
         live.pending_write = "tuning profile source"
         raise probe.BenchError("tuning profile, source or binding changed")
 
 
+def profile_wiring(live):
+    pin = live.snapshots["action_profile"]
+    wiring = live.checked("wiring")
+    if (wiring.get("target") != pin["address"] or wiring.get("address") != pin["address"]
+            or wiring.get("generation") != pin["binding_generation"]):
+        live.pending_write = "tuning profile binding"
+        raise probe.BenchError("tuning selection or binding changed")
+    return wiring
+
+
 def motion_ready(live, rpm=M_RPM):
     """Refresh the selected drive. Only the owner can qualify a speed relation."""
     address = live.address
-    pin = live.snapshots.get("tuning_profile")
-    if pin:
+    if live.expected_profile is not None:
+        pin = live.snapshots["action_profile"]
         velocity.require_settled(live)
-        wiring = live.checked("wiring")
-        if (wiring.get("target") != address or wiring.get("address") != address
-                or wiring.get("generation") != pin["binding_generation"]):
-            live.pending_write = "tuning profile binding"
-            raise probe.BenchError("tuning selection or binding changed")
+        wiring = profile_wiring(live)
         proof = live.snapshots.get("position_relation")
         if proof:
             if proof["evidence"]["minimum_rpm"] > rpm:
@@ -452,6 +463,7 @@ def motion_ready(live, rpm=M_RPM):
             if profile.get("start_speed_relation_required") is not False or profile["current"][0] > rpm:
                 position._refuse(address, "independent tuning return evidence required")
         check_profile_source(live, profile)
+        live.move_configuration = profile["configuration_generation"]
         return profile
     records.use_drive(live.console, live.address, timeout_s=live.timeout)
     live.checked("read-config", address=live.address)
@@ -503,16 +515,31 @@ def recover_alarm(live, allow_err5=False) -> dict:
 
 def relative(live, steps, rpm):
     """One finite relative move with read-state polling to its end; the prepared stop if anything raises."""
-    pin = live.snapshots.get("tuning_profile")
-    if pin:
+    expected = getattr(live, "expected_profile", None)
+    attempt = None
+    if expected is not None:
+        velocity.require_settled(live)
+        pin = live.snapshots["action_profile"]
+        configuration = live.move_configuration
+        if configuration is None:
+            raise probe.BenchError("missing fresh tuning readiness")
+        live.move_configuration = None
+        words = [*expected[1:3], rpm, (steps >> 16) & 0xFFFF, steps & 0xFFFF]
         live.pending_write = "tuning move staging"
+        attempt = dict(address=live.address, configuration_generation=configuration, steps=steps,
+                       rpm=rpm, prior=expected, staged=words)
+        live.snapshots.setdefault("tuning_moves", []).append(attempt)
     handle = live.console.begin("move-relative", move_args=(str(steps), "steps", "native", str(rpm), "configured"),
                                 address=live.address, timeout_s=max(live.timeout, 20))
     if not handle.accepted:
         reply = live.console.wait(handle)
-        if pin and reply.get("operation_id") == 0 and reply.get("bus_traffic") is False:
-            live.pending_write = None
+        if attempt is not None:
+            attempt["refusal"] = reply
+            if reply.get("operation_id") == 0 and reply.get("bus_traffic") is False:
+                live.pending_write = None
         return {"refused": reply.get("result")}, []
+    if attempt is not None:
+        attempt["operation_id"] = handle.operation_id
     first = len(live.samples)
     silent_since = None
     try:
@@ -533,16 +560,22 @@ def relative(live, steps, rpm):
             recovery = live.console.begin("recover", timeout_s=max(live.timeout, 10))
             recovered = live.console.wait(recovery, release=True).get("ok") if recovery.accepted else "refused"
         terminal = live.console.wait(handle, release=True)
-        if pin:
-            words = terminal.get("staging_words")
+        if attempt is not None:
+            attempt["terminal"] = {key: terminal.get(key) for key in
+                                   ("operation_id", "target", "address", "generation", "host_serial",
+                                    "configuration_generation", "move_kind", "effective_native", "uncertain",
+                                    "execution", "setup_execution", "staging_applied", "staging_words", "outcome")}
             if (terminal.get("operation_id") == handle.operation_id and handle.operation_id > 0
                     and terminal.get("target") == terminal.get("address") == pin["address"]
                     and terminal.get("generation") == pin["binding_generation"]
                     and (terminal.get("host_serial") or {}).get("generation") == pin["serial_generation"]
+                    and terminal.get("configuration_generation") == configuration
+                    and terminal.get("move_kind") == "relative"
+                    and terminal.get("effective_native") == steps
+                    and terminal.get("uncertain") is False
                     and terminal.get("setup_execution") == terminal.get("execution") == "acknowledged"
-                    and terminal.get("staging_applied") is True
-                    and isinstance(words, list) and len(words) == 5):
-                live.expected_profile = [live.expected_profile[0], *words]
+                    and terminal.get("staging_applied") is True and terminal.get("staging_words") == words):
+                live.expected_profile = [expected[0], *words]
                 live.pending_write = None
         if recovered is not None:
             terminal = dict(terminal, recovered_while_silent=recovered)
@@ -566,6 +599,12 @@ def stopped_position(live):
     if (not s or s["address"] != live.address or alarmed(s) or stops.moving(s)
             or s["motion"] & RELEASED or stops.position(s) is None):
         raise probe.BenchError("no stopped position for drive %d" % live.address)
+    if vars(live).get("expected_profile") is not None:
+        pin = live.snapshots["action_profile"]
+        if (s.get("target") != pin["address"] or s.get("binding") != pin["binding_generation"]
+                or s.get("serial") != pin["serial_generation"]):
+            live.pending_write = "tuning position binding"
+            raise probe.BenchError("tuning position belongs to a different binding")
     return stops.position(s)
 
 
@@ -599,6 +638,8 @@ def move_m(live, rpm=M_RPM, *, watch_brake_s=None, before_return=None, allow_err
     start = stopped_position(live)
     v0 = live.view()
     terminal, samples = relative(live, steps, rpm)
+    if vars(live).get("pending_write"):
+        raise probe.BenchError("unconfirmed tuning move staging; no return")
     for _ in range(3):
         s = live.read_state(live.address)
         if s:
@@ -614,8 +655,6 @@ def move_m(live, rpm=M_RPM, *, watch_brake_s=None, before_return=None, allow_err
     v1 = live.view()
     trial["t1_us"] = v1["now_us"]
     trial["terminal"] = move_result(terminal)
-    if vars(live).get("pending_write"):
-        raise probe.BenchError("unconfirmed tuning move staging; no return")
     found, lost = live.edges()
     trial["edges"] = [e for e in found if trial["t0_us"] <= e["at_us"] <= trial["t1_us"]]
     trial["lost_edges"] = [w for w in lost if w["to_us"] and w["to_us"] >= trial["t0_us"]]
@@ -644,6 +683,8 @@ def move_m(live, rpm=M_RPM, *, watch_brake_s=None, before_return=None, allow_err
     if here != start:
         back, _ = relative(live, start - here, M_RPM)
         trial["return"] = dict(move_result(back), steps=start - here)
+        if vars(live).get("pending_write"):
+            raise probe.BenchError("unconfirmed tuning return staging; end tuning series")
         trial["return_alarm"] = recover_alarm(live)
         if not observed_move(back):
             trial["return_reconcile"] = reconcile(live)

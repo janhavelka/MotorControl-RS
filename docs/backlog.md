@@ -2,8 +2,9 @@
 
 The [software queue](prompts/ess_driver/README.md#where-to-start) has
 completed [07 at G0](reports/2026-12-28_ess_07.md#independent-review).
-Next come driver and owner fixes in 19, campaign automation in 20 and
-verification in 21. Earlier assignments
+The [19 closeout](reports/2026-12-28_ess_19.md) records the tuning
+return guards and remaining review. Campaign automation in 20 and
+verification in 21 follow successful 19. Earlier assignments
 remain case references with dated results. Only the [final campaign](prompts/ess_driver/12_qualification.md)
 can run admitted physical cases, with separate evidence for each profile.
 

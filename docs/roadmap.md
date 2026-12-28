@@ -7,7 +7,9 @@ bench state, software defects and evidence needed to close each issue.
 The [ESS driver plan](prompts/ess_driver/README.md#status) assigns the work.
 Use the [AgentCore handoff](prompts/ess_driver/README.md#agentcore-handoff).
 The [07 review](reports/2026-12-28_ess_07.md#independent-review) passed
-at G0. Require successful 19, 20 and 21 in that order before selecting 12. The
+at G0. The [19 crosswalk](reports/2026-12-28_ess_19.md) carries the
+driver and recovery checks into the independent review. Require successful
+19, 20 and 21 in that order before selecting 12. The
 [stage 09 record](reports/2026-12-27_ess_09.md) carries forward the route,
 SAVE and restart limits. The [preparation review](reports/2026-12-27_ess_prompt_review.md)
 maps open software work to later hardware checks. The

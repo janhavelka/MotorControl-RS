@@ -125,7 +125,8 @@ def fixture(address=1):
 def relation(live, address):
     reads = live.baseline["drives"][str(address)]["reads"]
     return dict(address=address, raw_word=reads["motion-profile"]["raw"][0], config=reads["config"]["raw"],
-                input_functions=[12, 14, 15, 16], minimum_rpm=47, evidence="synthetic test")
+                input_functions=[12, 14, 15, 16], minimum_rpm=47, evidence="synthetic test",
+                activation_evidence="synthetic activation witness")
 
 
 def ready(address=1, *, required=False):

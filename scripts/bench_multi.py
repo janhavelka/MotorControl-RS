@@ -1076,6 +1076,14 @@ def arguments(argv=None):
     return args
 
 
+def check_motion_evidence(record, baseline):
+    """Require the fixture's independent speed source before reserving a run."""
+    owner = records.FIXTURE["y0_owner"]
+    start_word = baseline["drives"][str(owner)]["reads"]["motion-profile"]["raw"][0]
+    if position.needs_activation(owner, start_word) and not record["facts"][str(owner)].get("group_relation"):
+        position._refuse(owner, "word 30 needs independent minimum and activation evidence")
+
+
 def main(argv=None):
     args = arguments(argv)
     folder = records.RunFolder.from_path(args.run_dir)
@@ -1084,6 +1092,8 @@ def main(argv=None):
     image = {"path": args.firmware.as_posix(), "sha256": records.sha256_file(args.firmware)}
     baseline = records.load_baseline()
     record = scenario_record(args, image, args.commit, baseline)
+    if args.group == "MOTION":
+        check_motion_evidence(record, baseline)
     folder.create()
     scenario = records.write_scenario(folder, **json.loads(json.dumps(record)))
     run = _Run(scenario, folder)
