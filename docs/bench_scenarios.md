@@ -1074,11 +1074,15 @@ runs once, then a trigger asking 3000 ms whose PIN0 hold was renewed to end
 
 ## Velocity, JOG and PV (wired bench 14)
 
+Use `--plan-only` at G0. The selector
 `--scenario velocity-jog-pv --cases ID... --address A --image-level 14`
 uses `scripts/bench_velocity.py`. Phase C requires `--address 2`.
-Phase C needs `--evidence-records 200000 --evidence-mib 64`; `--c1-rows
-RAMP:SIGN` resumes C1 rows and `--c4-rpm` names C4's speed when C1 ran in an
-earlier folder. One run folder runs the named cases in order on drive A.
+Phase C needs `--evidence-records 200000 --evidence-mib 64`. Resume distinct
+C1 rows with `--c1-rows RAMP:SIGN` using 100 or 500 and 1 or -1. If C1 ran
+in an earlier folder, give C4 its highest passing positive ramp-100 speed
+with `--c4-rpm` and retain that folder's evidence. The option checks
+membership in the speed list. Stage 20 must check the cited C1 result.
+One folder runs the named cases in order on drive A.
 
 V1 requires a native baseline word of 30 and `--v1-restore-relation PATH`.
 The JSON object must name the integer `address`, baseline `raw_word`,
@@ -1114,15 +1118,19 @@ hold), then X3 = 5 with the recorded mapping; during a run each trial-loop pass
 renews it to 1 s (`bench_renew`), and a lapse hook ends the renewals at a set
 time. Serial runs sample `read state` continuously (phase C every ~0.15 s);
 speed is the least-squares slope of the feedback position over the feedback
-read midpoints. Every trial checks the evidence headroom first and sends the
-prepared `stop fast` if it raises; after each run a settle window sends it if
-the drive still moves, and phase C ends on a stop fast that does not stop the
-drive. An alarm is cleared with `alarm-clear` on drives 2 and 4 only, after one
+read midpoints. A missing steady interval cannot pass C2. C3 needs at
+least two late position samples to exclude creep. Check the effective
+signed speed and both ramp words, the stop write and its observation.
+Keep an unknown stop latched through cleanup. Never repeat that attempt
+or restore settings while it is unresolved. The independent fast stop
+remains available. An alarm is cleared with `alarm-clear` on drives 2 and 4 only, after one
 explicit `recover` if the drive was silent. The interlock's selection row P
-also admits a PV trigger (13). `velocity.json` keeps the cases, events and
-samples; restoration puts the layout back first, then the plan (velocity
-restore of the run's first read, PV records, `0x0051`, `0x0020`,
-subdivision). Results: [wired bench 14](reports/2026-11-19_wired_bench_14_velocity_jog_pv.md).
+also admits a PV trigger (13). `velocity.json` keeps the cases, events,
+samples, restoration results and selection hold. Single-drive cleanup
+restores the layout, then verifies each planned inverse on the original
+binding. The first velocity read supplies the restore ID. Each JOG setter
+needs its own prior read. PV6 follows the separate group procedure above.
+See [wired bench 14](reports/2026-11-19_wired_bench_14_velocity_jog_pv.md).
 
 ## Control and tuning (wired bench 15)
 

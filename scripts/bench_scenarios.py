@@ -725,6 +725,15 @@ def _folder_arguments(parser, args):
             args.v1_restore_relation = relation
         if {c for c in args.cases if c.startswith('C')} and args.address != 2:
             parser.error('phase C runs on drive 2 only')
+        if args.c4_rpm is not None and args.c4_rpm not in bench_velocity.C1_SPEEDS:
+            parser.error('--c4-rpm must be a positive C1 speed')
+        if args.c1_rows:
+            try:
+                rows = bench_velocity.parse_rows(args.c1_rows)
+            except ValueError as error:
+                parser.error(str(error))
+            if 'C1' not in args.cases or len(set(rows)) != len(rows):
+                parser.error('--c1-rows requires C1 and distinct rows')
         if 'PV6' in args.cases and len(args.cases) > 1:
             # PV6 selects every drive, which ends the velocity snapshot's binding:
             # `velocity restore` of the JOG words other cases changed is refused.
@@ -1143,6 +1152,12 @@ def folder_plan(args, baseline):
                         'select the originally selected drive', 'close COM13'],
             'max_age_ms': args.max_age_ms if name == 'input-map' else records.MAX_AGE_MS, 'facts': facts,
             'image_level': args.image_level}
+    if name == 'velocity-jog-pv' and 'PV6' in args.cases:
+        record['prepared_stop'] = ['On a fault attempt stop fast once per address while synchronized. Keep every reply.']
+        record['cleanup'] = ['Verify outputs off, session release and stable standstill on every drive',
+                             'Withhold group clear, inverses and reselection on an unconfirmed stop or setting',
+                             'Otherwise clear the group and verify each same-drive restoration before selecting the next drive',
+                             'Read ending state and I/O. Restore selection only after verified cleanup. Close the port.']
     return record
 
 
@@ -2913,6 +2928,9 @@ def _stop_restore(console, live, run, plan, timeout, owner=None, *, velocity_lay
         if pv6.get('group_requested'):
             checked(console, 'group-clear', timeout_s=timeout)
     elif velocity_layout:
+        binding = live.velocity_binding
+        if binding:
+            records.check_selection(checked(console, 'wiring', timeout_s=timeout), binding)
         checked(console, 'velocity-limits', host_args=('reset',), timeout_s=timeout)
         bench_velocity.restore_layout(live)
     pin = live.snapshots.get('action_profile')
@@ -3549,7 +3567,7 @@ def _velocity(console, args, record, run, baseline):
                 if 'V1' in args.cases:
                     plan = bench_velocity.v1_cleanup(live, plan)
                     detail['start_speed_state_before_cleanup'] = live.start_speed_state
-                if list(args.cases) != ['PV6'] or (live.pv6 or {}).get('setup_attempted'):
+                if 'velocity' in live.snapshots or (live.pv6 or {}).get('setup_attempted'):
                     detail['restoration'] = _stop_restore(console, live, run, plan, timeout, owner=args.address,
                                                           velocity_layout=True)
                 for entry in detail.get('restoration', []):
@@ -3557,7 +3575,9 @@ def _velocity(console, args, record, run, baseline):
                         run.hold_selection = True
                         run.deviations.append('V1 start-speed relation not restored: %s' % entry['reason'])
             except (Exception, KeyboardInterrupt) as caught:
+                detail['restoration_error'] = str(caught) or 'interrupted'
                 run.deviations.append('restoration stopped: %s' % caught)
+        detail['selection_held'] = run.hold_selection
         detail.update(events=live.events, snapshots=live.snapshots, views=len(live.views),
                       interlock=live.record.get('interlock', []), samples=live.samples,
                       relay_operations=live.relay_operations)

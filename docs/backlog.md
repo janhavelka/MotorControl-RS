@@ -1,8 +1,9 @@
 # MotorControl-RS findings and qualification backlog
 
-The [software queue](prompts/ess_driver/README.md#where-to-start) owns
-velocity and PV6 cleanup in 07, remaining driver and owner fixes in 19,
-campaign automation in 20 and verification in 21. Earlier assignments
+The [software queue](prompts/ess_driver/README.md#where-to-start) has
+completed [07 at G0](reports/2026-12-28_ess_07.md#independent-review).
+Next come driver and owner fixes in 19, campaign automation in 20 and
+verification in 21. Earlier assignments
 remain case references with dated results. Only the [final campaign](prompts/ess_driver/12_qualification.md)
 can run admitted physical cases, with separate evidence for each profile.
 
@@ -21,8 +22,9 @@ passed on both simulated frontends. Physical field survival remains open.
 The [individual review](reports/2026-12-27_ess_prompt_review.md#individual-findings)
 separates premature PT returns, repeated host stop calls and actual
 console writes. Preserve the [PV6 cases](reports/2026-12-27_ess_prompt_review.md#offline-cleanup-reproductions)
-under 07. Keep the affected live trials excluded until their owners
-verify the corrections.
+as regressions. Stage 07 verified addressed stops, stable standstill
+and same-drive restoration with fakes. Keep PV6 offline until the
+frozen campaign.
 Both simulated frontends now refuse [function 7](reports/2026-12-27_ess_13.md)
 on start-word drift or expiry. Group installations bind to one
 declaration. Stages 11 and 12 need a compatible firmware image,
