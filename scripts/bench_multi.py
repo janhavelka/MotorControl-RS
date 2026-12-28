@@ -128,22 +128,26 @@ def scan_summary(scan: dict) -> dict:
             "boundary_crossed": scan.get("boundary_crossed"), "restored": scan["restored"]}
 
 
-def identity_problems(findings: list, responders: tuple) -> list:
+def scan_problems(ended: dict, restored: dict, responders: tuple) -> list:
     problems = []
-    for finding in findings:
+    for finding in ended["findings"]:
         address = finding["address"]
         if address not in responders or finding["outcome"] != 1:
             continue
         if finding["identity_known"] is not True:
             problems.append("address %d identity missing" % address)
-        elif (finding["identity_ambiguous"] is not False or finding["identity"][0] != finding["raw_model"]
-              or finding["identity"][2] != address):
-            problems.append("address %d identity contradicts probe or target" % address)
+        elif (finding["identity_ambiguous"] is not False or finding["raw_model"] != 0x4EEA
+              or finding["identity"] != [0x4EEA, 0x0029, address, address]):
+            problems.append("address %d identity contradicts probe or wired fixture" % address)
+    # Recovery changes ownership, not the completed observations.
+    for key in ("outcome", "requests", "findings", "silent", "settles", "settle", "late_bytes", "boundary_required"):
+        if restored[key] != ended[key]:
+            problems.append("%s changed during restoration" % key)
     return problems
 
 
 def d2_problems(ended: dict, refusals: dict, restored: dict) -> list:
-    problems = identity_problems(ended["findings"], DRIVES)
+    problems = scan_problems(ended, restored, DRIVES)
     found = [(f["address"], f["outcome"]) for f in ended["findings"]]
     if found != [(a, 1) for a in DRIVES]:
         problems.append("findings %s" % found)
@@ -169,18 +173,19 @@ def d2_problems(ended: dict, refusals: dict, restored: dict) -> list:
 
 
 def d3_problems(ended: dict, refusals: dict, restored: dict) -> list:
-    problems = identity_problems(ended["findings"], (1, 2))
+    problems = scan_problems(ended, restored, (1, 2))
     found = [(f["address"], f["outcome"]) for f in ended["findings"]]
     if found != [(1, 1), (2, 1), (3, 5)]:
         problems.append("findings %s" % found)
     if (ended["phase"], ended["outcome"], ended["silent"], ended["settles"]) != (4, 6, [], 0):
         problems.append("end phase %s outcome %s silent %s settles %s" % (
             ended["phase"], ended["outcome"], ended["silent"], ended["settles"]))
-    if (ended["requests"], ended["late_bytes"], ended["boundary_required"], ended["boundary_crossed"]) != (5, 0, False, False):
+    if (ended["requests"], ended["late_bytes"], ended["settle"], ended["boundary_required"],
+            ended["boundary_crossed"], ended["restored"]) != (5, 0, "none", False, False, False):
         problems.append("unexpected request, late-byte or silence-boundary state")
     if refusals.get("restore") != "recovery_required":
         problems.append("restore before recover: %s" % refusals.get("restore"))
-    if (restored["phase"], restored["restored"]) != (5, True):
+    if (restored["phase"], restored["restored"], restored["boundary_crossed"]) != (5, True, False):
         problems.append("after recover phase %s restored %s" % (restored["phase"], restored["restored"]))
     return problems
 
@@ -426,12 +431,12 @@ def case_d1(live):
 
 def boundary(live, scan_tokens, cid):
     """One scan, its end, the refusals before the operator boundary, recover, restore, finish."""
-    before = frames(live)
-    begun = live.checked("discover", host_args=scan_tokens)
+    before = live.stats()
     refusals = {}
-    detail = {"tokens": list(scan_tokens), "frames_before": before, "begin_result": begun.get("result"),
-              "refusals": refusals}
+    detail = {"tokens": list(scan_tokens), "frames_before": before[STARTED], "refusals": refusals}
     live.detail[cid] = detail
+    begun = live.checked("discover", host_args=scan_tokens)
+    detail["begin_result"] = begun.get("result")
     ended = live.inspect()
     detail.update(scan_end=ended, ended=scan_summary(ended))
     if cid == "D2":
@@ -441,13 +446,13 @@ def boundary(live, scan_tokens, cid):
     refusals["restore"] = live.call("discover", host_args=("restore",)).get("result")
     recovered = live.call("recover")
     detail["recover"] = {k: recovered.get(k) for k in ("ok", "result", "outcome")}
-    restore = live.call("discover", host_args=("restore",))
-    for _ in range(40):
+    for attempt in range(41):
+        if attempt:
+            time.sleep(0.05)
+        restore = live.call("discover", host_args=("restore",))
+        detail.update(restore=restore.get("result"), restore_ok=restore.get("ok"))
         if restore.get("ok") or restore.get("result") != "recovery_required":
             break
-        time.sleep(0.05)
-        restore = live.call("discover", host_args=("restore",))
-    detail.update(restore=restore.get("result"), restore_ok=restore.get("ok"))
     restored = live.inspect()
     detail.update(scan_restored=restored, restored=scan_summary(restored))
     finished = live.call("discover", host_args=("finish",))
@@ -455,6 +460,15 @@ def boundary(live, scan_tokens, cid):
     after_probe = live.call("probe", address=1)
     detail.update(probe_after=after_probe.get("outcome"), probe_after_ok=after_probe.get("ok"))
     problems = (d2_problems if cid == "D2" else d3_problems)(detail["ended"], refusals, detail["restored"])
+    # Include the post-restore probe. Settles and refusals must send nothing.
+    # Count bytes rejected at timeout or drained during recovery as well.
+    responses, timeouts = (3, 5) if cid == "D2" else (2, 1)
+    expected = {"started": 2 * responses + timeouts + 1, "frames": 2 * responses + 1,
+                "failed": timeouts, "timeouts": timeouts, "discarded": 0,
+                "rx_bytes": responses * (PROBE_REPLY + IDENTITY_REPLY) + PROBE_REPLY}
+    detail["delta"] = stats_delta(before, live.stats())
+    if detail["delta"] != expected:
+        problems.append("unexpected discovery traffic %s, expected %s" % (detail["delta"], expected))
     if not recovered.get("ok") or recovered.get("outcome") != "recovered":
         problems.append("recover %s" % (recovered.get("outcome") or recovered.get("result")))
     if not restore.get("ok"):

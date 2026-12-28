@@ -62,7 +62,9 @@ first-reply allowance applies only at 115200 on reviewed formats and at
 38400 8N1. Keep that device policy separate from the RTU timers.
 A passive copy can lose records while the actual transaction succeeds.
 An adapter RX error can lose bytes or timing even with a complete-looking
-trace. Preserve checked parser errors, transport loss and possible write
+trace. Check rejected bytes as well as payload length before treating a
+timeout as silence. A delayed poll can consume the first late byte before
+recovery starts. Preserve checked parser errors, transport loss and possible write
 execution separately. An explicit recovery drains the owner and invalidates
 the old binding generation. Check the original route with fresh reads
 before admitting new work. Maintain the consumer's independently prepared

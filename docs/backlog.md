@@ -394,8 +394,10 @@ can continue on one tuple after bounded closure. Silence cannot prove
 absence. A valid reply cannot exclude another responder.
 [Stage 10](reports/2026-12-28_ess_10.md#g1-discovery-controls) checked
 late traffic and exhaustion in simulation and D2/D3 on the retained
-Arduino image. Preserve D2's host FAIL and the offline restoration
-replay. A native IDF run and physical duplicate-responder tests remain open.
+Arduino image. The corrected owner stops the scan if the timeout poll
+consumes a late byte. That path has simulation evidence only. Preserve
+D2's host FAIL and the offline restoration replay. A native IDF run and
+physical duplicate-responder tests remain open.
 
 - **Matched settings.** Keep one serial tuple per bus. [D17](reports/2026-12-07_bus_faults.md)
   sets a minimum first-reply gap of 912 µs at 38400 8N1. [D20](reports/2026-12-09_owner_session_3.md)

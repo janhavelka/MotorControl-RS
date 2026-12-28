@@ -31,8 +31,9 @@ checks for per-case restoration into 12. Stage 09 verified endpoint
 changes during failed captures offline and checked baseline RAM on
 the retained Arduino image. Physical restart work stays deferred.
 [Stage 10](reports/2026-12-28_ess_10.md) supplies the discovery identity,
-recovery and timing controls to 11 and 12. Keep electrical timing and
-consumer adapter qualification separate. L9 remains plan-only under 05.
+recovery and timing controls to 11 and 12. Keep the simulated late-byte
+fix separate from the retained image's active-tuple scans. Electrical timing and
+consumer adapter qualification remain open. L9 remains plan-only under 05.
 
 Use the [stage 01 inventory](reports/2026-12-20_ess_01.md) for each image.
 The [drive 4 recovery](reports/2026-12-27_offline_followup.md#bench-recovery)

@@ -58,7 +58,8 @@ class DiscoveryBoundaryTests(unittest.TestCase):
         with self.assertRaises(multi.probe.BenchError):
             verify_restoration(dict(record, after=after))
 
-    def run_boundary(self, case, address=None, change=None):
+    def run_boundary(self, case, address=None, change=None, *, extra_rx=0, restore_change=None,
+                     recovery_ok=True, interrupt=False):
         if case == "D2":
             end = ended()
             tokens = multi.PAST_SILENT
@@ -71,32 +72,57 @@ class DiscoveryBoundaryTests(unittest.TestCase):
             if item["target"][1] == address:
                 item.update(change)
         restored = dict(end, phase=5, boundary_crossed=case == "D2", restored=True)
+        if restore_change:
+            restored.update(restore_change)
         probe_after = {"ok": True, "outcome": "success"}
+        recovery = "recovered" if recovery_ok else "expired"
         replies = {"probe": [{"result": "busy"}, probe_after] if case == "D2" else [probe_after],
                    "discover": [{"result": "recovery_required"}, {"ok": True, "result": "accepted"},
                                 {"ok": True, "result": "accepted"}],
-                   "recover": [{"ok": True, "outcome": "recovered"}]}
+                   "recover": [{"ok": recovery_ok, "outcome": recovery}]}
         live = mock.Mock(detail={})
-        live.stats.return_value = {"started": 21}
+        before = dict(started=21, frames=21, failed=0, timeouts=0, rx_bytes=147, discarded=0)
+        if case == "D2":
+            end_stats = dict(started=32, frames=27, failed=5, timeouts=5, rx_bytes=207, discarded=0)
+            live.stats.side_effect = [before, end_stats, end_stats,
+                                      dict(end_stats, started=33, frames=28, rx_bytes=214 + extra_rx)]
+        else:
+            live.stats.side_effect = [before, dict(started=27, frames=26, failed=1, timeouts=1,
+                                                  rx_bytes=194 + extra_rx, discarded=0)]
         live.inspect.side_effect = [end, restored]
         live.checked.return_value = {"result": "accepted"}
-        live.call.side_effect = lambda name, **_: replies[name].pop(0)
-        multi.boundary(live, tokens, case)
+        def call(name, **kwargs):
+            reply = replies[name].pop(0)
+            if interrupt and reply is probe_after:
+                raise multi.probe.BenchError("lost final probe")
+            return reply
+        live.call.side_effect = call
+        if interrupt:
+            with self.assertRaisesRegex(multi.probe.BenchError, "lost final probe"):
+                multi.boundary(live, tokens, case)
+        else:
+            multi.boundary(live, tokens, case)
         live.checked.assert_called_once_with("discover", host_args=tokens)
         self.assertEqual(live.inspect.call_count, 2)
         self.assertTrue(all(not pending for pending in replies.values()))
         detail = live.detail[case]
-        self.assertEqual(detail["recover"]["outcome"], "recovered")
+        self.assertEqual(detail["recover"]["outcome"], recovery)
         self.assertEqual(detail["restore"], "accepted")
         self.assertEqual(detail["finish"], "accepted")
+        if interrupt:
+            self.assertEqual(detail["scan_restored"], restored)
+            self.assertNotIn("verdict", detail)
+            live.run.verdict.assert_not_called()
+            return
+        failed = change or extra_rx or restore_change or not recovery_ok
         self.assertEqual(detail["probe_after"], "success")
-        self.assertEqual(detail["verdict"], "FAIL" if change else "PASS")
+        self.assertEqual(detail["verdict"], "FAIL" if failed else "PASS")
         self.assertEqual(detail["ended"]["settles"], 5 if case == "D2" else 0)
         self.assertEqual(detail["ended"]["silent"], multi.EXPECTED_SILENT if case == "D2" else [])
         if case == "D3":
             self.assertEqual([(f["address"], f["outcome"]) for f in detail["ended"]["findings"]][-1], (3, 5))
         grade = live.run.verdict.call_args.args
-        self.assertEqual(grade[:3], (case, "drive-reported", "FAIL" if change else "PASS"))
+        self.assertEqual(grade[:3], (case, "drive-reported", "FAIL" if failed else "PASS"))
         for saved in (detail["ended"], detail["restored"]):
             for item, original in zip(saved["findings"], end["findings"], strict=True):
                 self.assertEqual(item["identity_ambiguous"], original["identity_ambiguous"])
@@ -108,12 +134,23 @@ class DiscoveryBoundaryTests(unittest.TestCase):
             with self.subTest(case=case):
                 self.run_boundary(case)
 
+    def test_discovery_traffic_and_recovery(self):
+        for case in ("D2", "D3"):
+            for fault in (dict(extra_rx=1), dict(restore_change={"late_bytes": 1}),
+                          dict(restore_change={"requests": 17}), dict(recovery_ok=False), dict(interrupt=True)):
+                with self.subTest(case=case, fault=fault):
+                    self.run_boundary(case, **fault)
+
     def test_all_expected_responders_require_consistent_identity(self):
         for case, addresses in (("D2", multi.DRIVES), ("D3", (1, 2))):
             for address in addresses:
                 for change in (
                     {"identity": [0x1234, 41, address, address], "identity_ambiguous": True},
                     {"identity": [0x4EEA, 41, 8, address], "identity_ambiguous": True},
+                    {"identity_ambiguous": True},
+                    {"raw_model": 0x1234, "identity": [0x1234, 41, address, address]},
+                    {"identity": [0x4EEA, 42, address, address]},
+                    {"identity": [0x4EEA, 41, address, 8]},
                     {"identity_known": False, "identity": [0, 0, 0, 0]},
                 ):
                     with self.subTest(case=case, address=address, change=change):

@@ -872,6 +872,24 @@ void pastSilentNeverContinuesAfterBytesOrFaults() {
         assert(scan().findings[1].probe.outcome != ProbeOutcome::RESPONDER && app->owner.needsRecovery());
     }
 }
+void pastSilentLateByteBeforeTimeoutPollEndsScan() {
+    fresh(); const auto candidates = pastSilent(2, 3);
+    assert(control(Probe::DiscoveryCommandKind::BEGIN, &candidates) == Probe::Action::OK);
+    waitTx(0);
+    const uint64_t timeout = hardware.writeStarted + 8 * hardware.txCharacterUs +
+        app->serial.timing.responseTimeoutUs;
+    while (hardware.time + 200 < timeout) step();
+    // Capture continues during a service gap. The timeout poll itself consumes
+    // the late byte, leaving nothing for the recovery drain to find.
+    scheduleReply(timeout + 100, {2}, hardware.txCharacterUs);
+    step(600);
+    waitSettled();
+    assert(hardware.writes == 1 && scan().requests == 1);
+    assert(scan().outcome == ScanOutcome::TRANSPORT_FAULT && scan().phase == ScanPhase::INTERLOCK);
+    assert(!scan().silentCount && !scan().settles && scan().count == 1);
+    assert(scan().settle == Probe::DiscoverySettle::LATE_BYTES && scan().lateBytes == 1);
+    assert(scan().findings[0].probe.outcome == ProbeOutcome::NO_RESPONSE && app->owner.needsRecovery());
+}
 void pastSilentLateFrameDuringSettleEndsScan() {
     fresh(); const auto candidates = pastSilent(1, 3);
     assert(control(Probe::DiscoveryCommandKind::BEGIN, &candidates) == Probe::Action::OK);
@@ -1041,7 +1059,8 @@ int main() {
     explicitRecoveryCannotResumeUnharvestedScan();
     urgentStopRestoresOriginalTupleBeforeDispatch();
     pastSilentContinuesAfterSilence(); pastSilentAtLastAddressAndSilenceOnly();
-    pastSilentNeverContinuesAfterBytesOrFaults(); pastSilentLateFrameDuringSettleEndsScan();
+    pastSilentNeverContinuesAfterBytesOrFaults(); pastSilentLateByteBeforeTimeoutPollEndsScan();
+    pastSilentLateFrameDuringSettleEndsScan();
     pastSilentDelayedFrameAtNextAddressIsForeign(); pastSilentRefusesReuseBeforeTx();
     pastSilentByteBeforeTxSendsNothing(); pastSilentRestoreRefusedDuringRecovery();
     pastSilentBudgetsCountSettles(); pastSilentCancellationDuringSettle();

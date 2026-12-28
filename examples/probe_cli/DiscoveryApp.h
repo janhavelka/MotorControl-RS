@@ -39,7 +39,7 @@ bool discoverySilent(const Rtu::Completion& result, MotorControlRS::ProbeOutcome
     const auto& t = result.transport;
     return outcome == MotorControlRS::ProbeOutcome::NO_RESPONSE && t.reason == Rtu::Reason::NO_RESPONSE &&
         result.outcome == Rtu::Outcome::TRANSPORT && t.txComplete && t.txAccepted == result.txLength &&
-        !t.rxLength && !t.rxTruncated && !t.echoBytes && !t.waitDiscarded && !uart.needsRecovery();
+        !t.firstRxStartUs && !t.rxLength && !t.rxTruncated && !t.echoBytes && !t.waitDiscarded && !uart.needsRecovery();
 }
 void addLateBytes(Probe::DiscoveryScan& scan, uint32_t bytes) {
     const uint32_t total = scan.lateBytes + bytes;
@@ -98,9 +98,13 @@ void serviceDiscovery(App& a, uint64_t now) {
         const auto* result = a.owner.result(a.discoveryRequest);
         if (!result) return; // Physical TX/capture must settle, even after cancellation.
         bool fault = a.owner.needsRecovery() || uart.needsRecovery(), silent = false;
-        if (scan.settings.pastSilent && result->transport.waitDiscarded) {
-            // Bytes before this TX may be a late reply to an earlier request.
-            addLateBytes(scan, result->transport.waitDiscarded);
+        const auto& transport = result->transport;
+        // A delayed poll can consume the first byte after the response window.
+        // NO_RESPONSE then has no accepted payload and the drain cannot see that byte.
+        const bool lateFirst = transport.reason == Rtu::Reason::NO_RESPONSE &&
+            transport.firstRxStartUs && !transport.echoBytes;
+        if (scan.settings.pastSilent && (transport.waitDiscarded || lateFirst)) {
+            addLateBytes(scan, transport.waitDiscarded + (lateFirst ? 1U : 0U));
             scan.settle = Probe::DiscoverySettle::LATE_BYTES; fault = true;
         }
         if (a.discoveryIdentityPending) {

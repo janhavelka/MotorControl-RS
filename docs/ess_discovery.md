@@ -90,7 +90,10 @@ request context:
   (`past_silent_one_tuple`, API `INVALID`). Addresses ascend, so no address is
   probed twice.
 - Silence is a probe that sent every byte and received none (`NO_RESPONSE`,
-  no echo or adapter fault). It is recorded in the `silent` list beside the
+  no observed RX start, echo or adapter fault). A delayed owner poll can
+  consume a late first byte before the recovery drain. The scan counts
+  that byte in `late_bytes`, retains the failed probe and stops before
+  the next TX. Clean silence is recorded in the `silent` list beside the
   findings and consumes no finding slot; it is an observation, not proof of
   absence.
 - After every silence, the last address included, the scan runs one bounded
@@ -137,9 +140,14 @@ Logical target/configuration generations are separate from transient host
 selection; historical evidence keeps its original context. Explicit recovery
 still invalidates logical confidence.
 
-The wired bench grader requires consistent model and active-node refinement
-for every expected responder. It retains the ambiguity flag along with probe,
-silence and restoration evidence. One explicit successful recovery advances
+The D2 and D3 grader requires every expected probe model to agree with
+the identity read and the wired fixture. It checks firmware, active node
+and DIP words too. The retained findings and silence record must survive
+restoration unchanged. Through the final probe, D2 expects 12 transmissions,
+67 RX bytes and five timeouts. D3 expects six transmissions, 47 RX bytes
+and one timeout. Neither allows discarded bytes. The five bounded D2
+settles count toward the scan request budget but send no frames.
+One explicit successful recovery advances
 the binding generation by one. The historical scan keeps its original
 generation. The session verifies the current one and checks the original
 target, address and host tuple independently.

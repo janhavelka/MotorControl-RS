@@ -4725,6 +4725,13 @@ class Console:
                 detail = 10 if e["qualified"] else 13
                 require((e["status"],e["detail"],e["frame_error"]) == ("ILLEGAL_VALUE",detail,0) and
                         f["outcome"] == (7 if e["qualified"] else 9), "late/unqualified probe classification differs")
+            elif e["event"] == 1:
+                # ProbeApp maps only Rtu::Reason::NO_RESPONSE (2) to this
+                # transport outcome. A partial reply or TX is never silence.
+                require((f["outcome"] == 5) == (e["transport_detail"] == 2),
+                        "no-response transport reason differs")
+                if f["outcome"] == 5:
+                    require(e["tx_accepted"] == 8 and not raw, "no response with partial TX or received bytes")
             elif e["event"] == 2:
                 require(f["outcome"] == 6, "cancelled probe classification differs")
             elif e["event"] == 3:

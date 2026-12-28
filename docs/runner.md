@@ -283,6 +283,12 @@ The passive observer uses bounded copies. Its overwrite, drop and output
 pressure counters measure the diagnostic path. Use the runner result and
 adapter counters for a transport failure. See the [stage 10 comparison](reports/2026-12-28_ess_10.md#adapter-and-observation).
 
+`NO_RESPONSE` describes the response window. A late first byte consumed
+by the timeout poll can leave `rxLength` zero with `firstRxStartUs` set.
+It counts in `Stats::rxBytes`. A later recovery drain cannot count it
+again. [Discovery](ess_discovery.md) checks both fields before advancing
+past silence.
+
 Measured with the configured native MinGW compiler and the installed
 ESP32-S3 Xtensa compiler; these are `sizeof` results, not stack peaks or
 whole-firmware RAM/flash usage:

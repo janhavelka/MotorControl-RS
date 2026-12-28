@@ -210,6 +210,21 @@ class DiscoveryTests(unittest.TestCase):
         c,p=self.console(lambda t:response(t,scan=retained))
         with self.assertRaises(bench.BenchError):c.command("discover",host_args=("inspect",),timeout_s=.1)
         self.assertEqual(len(p.sent),1)
+    def test_no_response_transport_requires_complete_tx_and_empty_rx(self):
+        for reason, accepted, raw in ((2, 8, ""), (8, 8, ""), (2, 7, ""), (2, 8, "03")):
+            retained = scan(findings=[finding(outcome=5)])
+            retained["findings"][0]["probe"] = [
+                0, 1, 1, raw, len(bytes.fromhex(raw)), False, 100, 0, 0, 200100,
+                reason, accepted, True, "ILLEGAL_VALUE", 11, 0]
+            console, port = self.console(lambda t: response(t, scan=retained))
+            with self.subTest(reason=reason, accepted=accepted, raw=raw):
+                if (reason, accepted, raw) == (2, 8, ""):
+                    self.assertTrue(console.command("discover", host_args=("inspect",), timeout_s=.1)["ok"])
+                else:
+                    with self.assertRaises(bench.BenchError):
+                        console.command("discover", host_args=("inspect",), timeout_s=.1)
+                self.assertEqual(len(port.sent), 1)
+
     def test_checked_exception_and_timeout_remain_different(self):
         for outcome in (2,5):
             c,p=self.console(lambda t:response(t,scan=scan(findings=[finding(outcome=outcome)])))
