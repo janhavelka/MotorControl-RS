@@ -43,6 +43,7 @@ import bench_position as position
 import bench_probe as probe
 import bench_records as records
 import bench_stop_inputs as stops
+from bench_stop_inputs import require_stationary, stopped_states
 import bench_switch
 from bench_scenarios import _Run, _finish, _preflight
 from bench_session import run_recorded
@@ -59,12 +60,7 @@ RPM = 60
 SCALE = "1000"                              # Host command steps per motor turn (ASSUMED, member only).
 G1_RUNS = 10                                # Per start mode, alternating target and origin.
 STOP_AFTER_S = 1.5
-# Stop evidence after a group stop (wired bench 20 G3): 78 ms after the stop
-# terminal drive 1 reported RUNNING clear but speed word 33, 0 by the next read
-# (0.3 s), its position unchanged throughout 3 s of back-to-back reads.
-STOP_SETTLE_S = 2.0
 R1_MOVE, R1_STOP_MOVE, R1_GROUP = 1000, 3000, 500
-RUNNING_BIT = 4
 STARTED = "started"                         # `stats`: runner transactions started.
 
 CASES = {
@@ -320,7 +316,7 @@ def stop_problems(stop_terminal: dict, states: dict, start: dict, end: dict) -> 
     """Every member must have moved, reported an observed stop and settled."""
     problems = group.stop_terminal_problems(stop_terminal)
     for a in DRIVES:
-        if not _settled(states.get(a), a):
+        if not stops.is_settled(states.get(a), a):
             problems.append("drive %d not settled" % a)
         if start.get(a) is None or end.get(a) is None or start[a] == end[a]:
             problems.append("drive %d did not move" % a)
@@ -530,9 +526,11 @@ def install_coordinates(live, *, preflight=False):
     return origins
 
 
-def reference(live):
+def reference(live, *, trial=None):
     """Reinstall each member's command-coordinate reference from a fresh group read."""
-    _, positions = group_state(live)
+    reply, positions = group_state(live)
+    if trial is not None:
+        trial["start_read"] = reply
     show = live.checked("group-show")
     for m in show["members"]:
         a = m["address"]
@@ -556,11 +554,10 @@ def submit(live, intents, mode, label, *, stop=None):
     """One plan from fresh reads; optional group stop ``stop`` STOP_AFTER_S after acceptance."""
     bench_switch.require_headroom(live)
     live.detail["last_label"] = label
-    starts_at = reference(live)
+    trial = {"label": label, "mode": mode, "intents": {str(a): list(v) for a, v in intents.items()}}
+    trial["start"] = reference(live, trial=trial)
     plan(live, intents, mode)
     mark = frames(live)
-    trial = {"label": label, "mode": mode, "intents": {str(a): list(v) for a, v in intents.items()},
-             "start": starts_at}
     live.detail["last_trial"] = trial  # A previous stop cannot cover a lost new admission.
     handle = live.console.begin("group-plan-submit", host_args=(), timeout_s=max(live.timeout, 40))
     trial["accepted"] = handle.accepted
@@ -582,83 +579,12 @@ def submit(live, intents, mode, label, *, stop=None):
             end_on_uncertain_stop(live, problems, pending=handle)
     terminal = live.console.wait(handle, release=True)
     trial.update(terminal=terminal, ok=terminal.get("ok") is True, state=terminal.get("state"))
-    check_settling(live, trial, DRIVES)
-    trial["end_read"], trial["end"] = group_state(live)
+    read_group_end(live, trial, DRIVES)
     if stop:
         trial["stop_problems"] = stopped_plan_problems(trial)
         if trial["stop_problems"]:
             end_on_uncertain_stop(live, trial["stop_problems"])
     return trial
-
-
-SETTLE_COUNTS = 1  # A stopped drive can settle by one feedback count (wired bench 20 H: 0.2-0.45 s after the stop).
-
-
-def _near(a, b) -> bool:
-    return a is not None and b is not None and abs(a - b) <= SETTLE_COUNTS
-
-
-def _stationary(sample) -> bool:
-    return bool(sample and not sample.get("motion", RUNNING_BIT) & RUNNING_BIT and sample.get("speed") == 0)
-
-
-def _stable_pair(state) -> bool:
-    previous = state.get("previous")
-    first = state.get("first")
-    return bool(first and _stationary(state) and _stationary(previous)
-                and _near(stops.position(state), stops.position(previous))
-                and _near(stops.position(state), stops.position(first)))
-
-
-def _settled(state, address) -> bool:
-    return bool(state and state.get("address") == address and state.get("settled") is True and _stable_pair(state))
-
-
-def stopped_states(live, limit_s=STOP_SETTLE_S, *, drives=DRIVES) -> dict:
-    """Member states after a stop or a completed plan, each member judged on
-    its own reads, at most ``limit_s``. The speed word lags: with RUNNING clear
-    it can stay nonzero, decaying or held, for about 260 ms while the position
-    does not move, and a stopped drive can move one count (soak of 14 December
-    2026, cases 12 and 14). A member is done after two reads in a row
-    with RUNNING clear, speed 0 and
-    positions within one count. A position more than one count from the
-    member's first read is continued motion and ends the wait at once, so the
-    prepared stops follow without delay. Retain the first, previous and last
-    sample. A pair completed after the deadline never counts."""
-    deadline = time.monotonic() + limit_s
-    first, last, states = {}, {}, {}
-    while not all(states.get(a, {}).get("settled") for a in drives):
-        for a in drives:
-            if states.get(a, {}).get("settled"):
-                continue
-            if time.monotonic() >= deadline:
-                return states
-            s, prev = live.read_state(a), last.get(a)
-            last[a] = s
-            first.setdefault(a, s)
-            state = states[a] = dict(s or {}, first=first[a], previous=prev, settled=False)
-            if not s or stops.position(s) is None:
-                state["reason"] = "missing state or position"
-                return states
-            if (s.get("address") != a or s.get("alarm") != 0
-                    or s.get("motion", starts.ALARM) & (starts.ALARM | starts.RELEASED)):
-                state["reason"] = "wrong member, alarm or released"
-                return states
-            if not _near(stops.position(s), stops.position(first[a])):
-                state["reason"] = "position drift"
-                return states
-            if time.monotonic() >= deadline:
-                state["reason"] = "deadline"
-                return states
-            state["settled"] = _stable_pair(state)
-    return states
-
-
-def require_stationary(states: dict, drives=DRIVES) -> None:
-    """Require two consecutive stationary reads per member within the deadline."""
-    moving = [a for a in drives if not _settled(states.get(a), a)]
-    if moving:
-        raise probe.BenchError("members %s not stationary: two stable samples required" % moving)
 
 
 def check_settling(live, trial, drives):
@@ -668,6 +594,19 @@ def check_settling(live, trial, drives):
     except probe.BenchError as error:
         trial["stop_problems"] = [str(error)]
         end_on_uncertain_stop(live, trial["stop_problems"])
+
+
+def read_group_end(live, trial, drives):
+    check_settling(live, trial, drives)
+    trial["end_read"], trial["end"] = group_state(live, drives)
+    for member in trial["end_read"]["members"]:
+        address = member["address"]
+        end = trial["end"][address]
+        settled = trial["settling"][address]
+        if (member["raw_alarm"] or member["raw_motion"] & (starts.RUNNING | starts.ALARM | starts.RELEASED)
+                or any(abs(end - stops.position(sample)) > stops.SETTLE_COUNTS for sample in (settled["first"], settled))):
+            trial["stop_problems"] = ["drive %d group read contradicts standstill" % address]
+            end_on_uncertain_stop(live, trial["stop_problems"])
 
 
 def end_on_uncertain_stop(live, problems, *, pending=None):
@@ -814,11 +753,10 @@ def r1_group_move(live, address):
         out["accepted"] = handle.accepted
         terminal = live.console.wait(handle, release=True)
         out.update(ok=terminal.get("ok"), state=terminal.get("state"), terminal=terminal)
-        check_settling(live, out, (address,))
-        out["end_read"], after = group_state(live, (address,))
+        read_group_end(live, out, (address,))
     finally:
         live.checked("group-clear")
-    out["travel"] = after[address] - before[address]
+    out["travel"] = out["end"][address] - before[address]
     return out
 
 

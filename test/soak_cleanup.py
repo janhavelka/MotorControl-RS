@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 
 import bench_soak_wired as soak
 from bench_scenarios_test import POSITION_RELATION
-from pt_returns import ReturnBench
+from pt_returns import ReturnBench, words as position_words
 
 
 class Fixture(ReturnBench):
@@ -67,6 +67,8 @@ class Fixture(ReturnBench):
             self.stop_id = 0
             if self.fault == "endpoint":
                 self.position[2] += 10
+            for address, position in self.position.items():
+                self.state[address]["position"] = position_words(position)
             if self.fault == "admission":
                 raise TimeoutError("group admission lost")
         elif name == "group-stop":

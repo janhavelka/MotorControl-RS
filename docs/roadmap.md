@@ -34,6 +34,9 @@ the retained Arduino image. Physical restart work stays deferred.
 recovery and timing controls to 11 and 12. Keep the simulated late-byte
 fix separate from the retained image's active-tuple scans. Electrical timing and
 consumer adapter qualification remain open. L9 remains plan-only under 05.
+[Stage 11](reports/2026-12-28_ess_11.md) supplies offline interruption,
+readiness and restoration controls. G2 work on the fixture needs a
+compatible image and independent start-speed evidence for drive 4.
 
 Use the [stage 01 inventory](reports/2026-12-20_ess_01.md) for each image.
 The [drive 4 recovery](reports/2026-12-27_offline_followup.md#bench-recovery)

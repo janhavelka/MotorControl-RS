@@ -582,6 +582,13 @@ The [multi-drive follow-up](reports/2026-12-27_offline_followup.md#multiple-driv
 also covers wired 19 G1–G4 and the separate R1 run. R1 checks both the
 post-group snapshot and the original profile before selecting another
 drive. A verified profile does not renew revoked start-speed evidence.
+Use the [stage 11 controls](reports/2026-12-28_ess_11.md#offline-controls-and-changes)
+for the separate move and stop terminals. For G3, R1, serial K1 and B1,
+retain the first and last state samples per member. Require two consecutive
+RUNNING-clear, zero-speed samples and at most one count of settling. End
+the case after a failed stop, failed settling or an unexpected refusal.
+The [recorded spreads](reports/2026-12-28_ess_11.md#retained-physical-results)
+apply to three bench drives. The application stores up to 15 members.
 
 ## Group position evidence
 

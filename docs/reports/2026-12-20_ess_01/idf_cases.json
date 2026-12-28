@@ -8438,28 +8438,28 @@
    "exclusion": "Foreign tuples produced bus faults. Need an isolated segment before repeating the scan"
   },
   "move_relative:group move relative#G1": {
-   "exclusion": "Need per-member baseline, timing, outcome and restore for G1"
+   "exclusion": "Stage 11: camera PASS on an earlier image. Need current per-member readiness, timing, outcome and restore"
   },
   "move_relative:group move relative#G2": {
    "case": "bench_multi G2"
   },
   "move_relative:group move relative#G3": {
-   "exclusion": "Need per-member baseline, timing, outcome and restore for G3"
+   "exclusion": "Stage 11: earlier observed stops. Need current acknowledged starts, independent stops, two-sample settling and restore"
   },
   "move_relative:group move relative#G4": {
-   "exclusion": "Need per-member baseline, timing, outcome and restore for G4"
+   "exclusion": "Stage 11: earlier mixed-plan PASS. Need current member readiness, outcomes and restore"
   },
   "move_relative:group move relative#R1": {
-   "exclusion": "Need per-member baseline, timing, outcome and restore for R1"
+   "exclusion": "Stage 11: need current restoration of each post-group selected snapshot and independently pinned baseline"
   },
   "move_relative:group move relative#B1": {
-   "exclusion": "Need per-member baseline, timing, outcome and restore for B1"
+   "exclusion": "Stage 11: earlier controller timing PASS and drive 4 endpoint FAIL. Need current member readiness and endpoint observations"
   },
   "move_relative:group move relative#B1p": {
-   "exclusion": "Need per-member baseline, timing, outcome and restore for B1p"
+   "exclusion": "Stage 11: earlier 20 ms request missed on drives 1 and 2. Need current spacing, missing samples, outcomes and restore"
   },
   "move_relative:group move relative#member-failure": {
-   "exclusion": "Need per-member baseline, timing, outcome and restore for member-failure"
+   "exclusion": "Stage 11: simulated only. Need image-specific member outcomes, verified stop and final words"
   },
   "move_relative:group move relative#broadcast": {
    "exclusion": "No checked broadcast start. Need vendor eligibility and independent per-drive confirmation"

@@ -108,7 +108,7 @@ record that blocker. Continue independent cases with explicit exclusions.
 | 06 | Blocked | [PT records reviewed 27 December](../../reports/2026-12-26_ess_06.md) · Offline checks passed. Prove same-drive return restoration, abort cleanup and group readiness before live trials. |
 | 07 | Pending | PV, transitions and limit interactions |
 | 08 | Blocked | [27 December tuning](../../reports/2026-12-27_ess_08.md) · Qualify returns, start speed and setting effects separately. Keep T12 FAIL. |
-| 11 | Pending | Per-address outcomes and broadcast decision |
+| 11 | Blocked | [28 December report](../../reports/2026-12-28_ess_11.md). Offline checks passed. G2 needs a compatible image and drive 4 minimum-rpm evidence |
 | 12 | Pending | Image-specific qualification and workload results |
 
 ## How to read old records

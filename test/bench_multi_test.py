@@ -216,7 +216,7 @@ class MultiTests(unittest.TestCase):
         failed = dict(stop, ok=False, state="failed", members=[dict(m, completion="not_observed") for m in stop["members"]])
         self.assertTrue(multi.stop_problems(failed, still, start, end))                       # failed stop
         self.assertTrue(multi.stop_problems(stop, still, start, {1: 1500, 2: 0, 4: 1500}))  # unmoved member
-        running = {**still, 4: {"motion": multi.RUNNING_BIT, "speed": 60}}
+        running = {**still, 4: {"motion": multi.stops.RUNNING, "speed": 60}}
         self.assertTrue(multi.stop_problems(stop, running, start, end))                       # still running
         with self.assertRaisesRegex(multi.probe.BenchError, r"members \[4\] not stationary"):
             multi.require_stationary(running)
@@ -506,7 +506,8 @@ class DeclarationConsole(ProfileConsole):
                            start_speed_relation_required=True)
             return dict(row, now_us=self.now) | self.faults.get(a, {})
         return dict(ok=True, declaration=self.declaration, binding_generation=self.binding,
-                    members=[dict(address=a, raw_position=100, configuration_generation=5,
+                    members=[dict(address=a, raw_position=100, state_known=True, position_known=True,
+                                  raw_alarm=0, raw_motion=0, configuration_generation=5,
                                   configuration_operation_id=5, motion_operation_id=7) for a in self.members])
 
 
@@ -523,7 +524,7 @@ class GroupEvidenceTests(unittest.TestCase):
         multi.install_coordinates(c.live)
         failure = dict(ok=False, members=[dict(address=4, read_state="succeeded", status="OK", state_known=False)])
         with mock.patch.object(c.live, "call", return_value=failure) as call:
-            with self.assertRaisesRegex(multi.probe.BenchError, "group-read-state failed"):
+            with self.assertRaisesRegex(multi.probe.BenchError, "group-read-state lacks checked positions"):
                 multi.group_state(c.live)
             self.assertEqual(call.call_count, 1)
         with self.assertRaisesRegex(multi.probe.BenchError, "current group declaration"):
@@ -580,7 +581,7 @@ class GroupEvidenceTests(unittest.TestCase):
         c.command("group-clear")
         c.begin = mock.Mock(return_value=types.SimpleNamespace(accepted=True))
         c.wait = mock.Mock(return_value=dict(ok=True, state="succeeded"))
-        with mock.patch.object(multi, "check_settling"):
+        with mock.patch.object(multi, "read_group_end", side_effect=lambda live, trial, drives: trial.update(end={4: 600})):
             multi.r1_group_move(c.live, 4)
         self.assertEqual(c.installs, [(4, 2, 21, 5, 1, 30, 47)])
         self.assertEqual(c.begin.call_args.args[0], "group-move")
@@ -1042,6 +1043,18 @@ class GroupAdmissionTests(unittest.TestCase):
                 self.assertTrue(trial["stop_problems"])
                 self.assertEqual(multi.stops.position(trial["settling"][1]), 902)
 
+    def test_group_read_after_settling_can_disprove_standstill(self):
+        state = dict(address=1, alarm=0, motion=0, speed=0, position_words=[0, 900])
+        trial = {}
+        self.live.read_state = lambda address: state
+        reply = {"members": [{"address": 1, "raw_alarm": 0, "raw_motion": 0}]}
+        with mock.patch.object(multi, "group_state", return_value=(reply, {1: 902})), \
+                mock.patch.object(multi, "end_on_uncertain_stop", side_effect=multi.probe.BenchError("blocked")) as stop:
+            with self.assertRaisesRegex(multi.probe.BenchError, "blocked"):
+                multi.read_group_end(self.live, trial, (1,))
+        self.assertEqual(trial["end_read"], reply)
+        stop.assert_called_once_with(self.live, ["drive 1 group read contradicts standstill"])
+
 
 class StoppedStatesTests(unittest.TestCase):
     """Wired bench 20 G3: a late speed word after a group stop is not continued motion."""
@@ -1071,7 +1084,7 @@ class StoppedStatesTests(unittest.TestCase):
     def test_continued_motion_returns_at_once(self):
         live = self.live({1: [(0, 33, 900), (4, 60, 940)], 2: [(0, 0, 500)] * 2, 4: [(0, 0, 500)] * 2})
         states = multi.stopped_states(live, limit_s=60.0)
-        self.assertTrue(states[1]["motion"] & multi.RUNNING_BIT)
+        self.assertTrue(states[1]["motion"] & multi.stops.RUNNING)
 
     def test_one_count_settling_does_not_end_the_wait_for_other_members(self):
         """Soak 14 December 2026 case 14: drive 1 settled by one count while drive 4

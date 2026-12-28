@@ -15,6 +15,7 @@ maps cases to their evidence. Earlier records are in the [archive](../archive/RE
 
 ### 28 December
 
+- [ESS driver 11 · Independent drives on a shared bus](2026-12-28_ess_11.md)
 - [ESS driver 05 · terminal review and drive 4 L1 gate](2026-12-28_ess_05_review.md)
 - [ESS driver 10 · RTU framing, failures and discovery](2026-12-28_ess_10.md)
 

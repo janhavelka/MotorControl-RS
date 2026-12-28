@@ -24,6 +24,7 @@ import bench_probe as probe
 import bench_records as records
 
 OWNER = records.FIXTURE["y0_owner"]
+DRIVES = bench_group.DRIVES
 X3_BIT = 8
 RUNNING, IN_POSITION, HOMED, RELEASED, ALARM = 4, 1, 2, 16, 8
 POST_RELEASE_S = 2.0
@@ -111,6 +112,77 @@ def running(s: dict) -> bool:
 def moving(s: dict) -> bool:
     """Running reported, or a nonzero speed word (the ramp after RUNNING clears)."""
     return running(s) or bool(s["speed"])
+
+
+SETTLE_COUNTS = 1  # Wired bench 20 H: one feedback count after 0.2?0.45 s.
+STOP_SETTLE_S = 2.0
+
+
+def _near(a, b) -> bool:
+    return a is not None and b is not None and abs(a - b) <= SETTLE_COUNTS
+
+
+def _stationary(sample) -> bool:
+    return bool(sample and not sample.get("motion", RUNNING) & RUNNING and sample.get("speed") == 0)
+
+
+def _stable_pair(state) -> bool:
+    previous = state.get("previous")
+    first = state.get("first")
+    return bool(first and _stationary(state) and _stationary(previous)
+                and _near(position(state), position(previous))
+                and _near(position(state), position(first)))
+
+
+def is_settled(state, address) -> bool:
+    return bool(state and state.get("address") == address and state.get("settled") is True and _stable_pair(state))
+
+
+def stopped_states(live, limit_s=STOP_SETTLE_S, *, drives=DRIVES) -> dict:
+    """Member states after a stop or a completed plan, each member judged on
+    its own reads, at most ``limit_s``. The speed word lags: with RUNNING clear
+    it can stay nonzero, decaying or held, for about 260 ms while the position
+    does not move, and a stopped drive can move one count (soak of 14 December
+    2026, cases 12 and 14). A member is done after two reads in a row
+    with RUNNING clear, speed 0 and
+    positions within one count. A position more than one count from the
+    member's first read is continued motion and ends the wait at once, so the
+    prepared stops follow without delay. Retain the first, previous and last
+    sample. A pair completed after the deadline never counts."""
+    deadline = time.monotonic() + limit_s
+    first, last, states = {}, {}, {}
+    while not all(states.get(a, {}).get("settled") for a in drives):
+        for a in drives:
+            if states.get(a, {}).get("settled"):
+                continue
+            if time.monotonic() >= deadline:
+                return states
+            s, prev = live.read_state(a), last.get(a)
+            last[a] = s
+            first.setdefault(a, s)
+            state = states[a] = dict(s or {}, first=first[a], previous=prev, settled=False)
+            if not s or position(s) is None:
+                state["reason"] = "missing state or position"
+                return states
+            if (s.get("address") != a or s.get("alarm") != 0
+                    or s.get("motion", ALARM) & (ALARM | RELEASED)):
+                state["reason"] = "wrong member, alarm or released"
+                return states
+            if not _near(position(s), position(first[a])):
+                state["reason"] = "position drift"
+                return states
+            if time.monotonic() >= deadline:
+                state["reason"] = "deadline"
+                return states
+            state["settled"] = _stable_pair(state)
+    return states
+
+
+def require_stationary(states: dict, drives=DRIVES) -> None:
+    """Require two consecutive stationary reads per member within the deadline."""
+    moving = [a for a in drives if not is_settled(states.get(a), a)]
+    if moving:
+        raise probe.BenchError("members %s not stationary: two stable samples required" % moving)
 
 
 def first_edge(edges: list, after_us: int, active: bool, before_us: int | None = None) -> dict | None:

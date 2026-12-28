@@ -459,8 +459,8 @@ class Soak:
         guard.begin()
         for address, pin in self.live.detail["profiles"].items():
             bench_group.profile_fields(self.live, address, pin)
-        detail = starts.run_case(self.live, cid)
-        if cid in ("A1", "A2", "B1"):
+        detail = starts.run_case(self.live, cid, group_start_tolerance=START_TOLERANCE)
+        if cid in ("A1", "A2"):
             for trial in detail["trials"]:
                 if not trial.get("refused"):
                     guard.check_completion(trial)

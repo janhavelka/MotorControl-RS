@@ -252,6 +252,13 @@ The two stage 02 pair checks now have a software route. Five new keys cover
 the field and commands for update, restore and read-only settlement. All
 seven remain NOT_RUN on both release images. Stage 12 owns the G2 check.
 
+[Stage 11](reports/2026-12-28_ess_11.md) rechecked shared-bus failure and
+restoration paths in host fixtures. Its camera and polling comparisons
+use earlier images. Wired 19 motion, shared B1/B1p and member-failure
+rows retain their per-image dispositions. The blocked G2 run needs the
+member readiness evidence and compatible firmware before claiming motion
+coverage.
+
 [Stage 14](reports/2026-12-27_ess_14.md) had 1,715 keys per image.
 Three retained Arduino member observations establish only the local
 guard flags. The two new host routes, queued expiry, shared ON expiry,

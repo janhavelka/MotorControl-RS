@@ -1318,6 +1318,29 @@ void testGroupMembers() {
     assert(session().members[0].staged && session().members[1].staged);
     positionTriggerReads(before, frames.size(), true);
 }
+
+void testArmedGroupCannotSurviveDeclarationChange() {
+    for (const uint8_t first : {2, 4}) {
+        const auto id = armPositionGroup(true);
+        const auto original = app->group.declaration;
+        const auto prior = frames.size();
+        const uint8_t members[] = {first, 1};
+        uint32_t declaration = 0;
+        assert(declareGroup(members, 2, declaration));
+        runUntil([&] { return !groupOperation(*app, declaration)->result.pending; });
+        assert(groupOperation(*app, declaration)->result.ok && app->group.declaration != original);
+        assert(app->group.members[0].address == first && !app->group.members[0].startSpeedRelation.relation.target.id);
+        assert(session().phase == Phase::DONE && result(0).outcome == Outcome::CANCELLED &&
+               result(1).outcome == Outcome::CANCELLED);
+        const auto before = frames.size();
+        command("@31 arm trigger " + std::to_string(id) + " mosfet2 50\n");
+        contains("\"ok\":false");
+        pump(200);
+        assert(frames.size() == before && !count(isWrite, prior) && !bench.onCalls);
+        assert(session().members[0].address == 1 && session().members[1].address == 2 &&
+               session().members[0].staged && session().members[1].staged);
+    }
+}
 // Wired bench 09: the aux1 edge ring is never drained, so once it holds
 // EDGE_CAPACITY edges its own overwrite counter grows with every new edge. That
 // wrap-around is not lost session evidence; only session edges the ring no
@@ -2596,6 +2619,7 @@ int main() {
     testRepeatedAbsoluteEndpoint();
     testAbsoluteAndAbsoluteBy();
     testGroupMembers();
+    testArmedGroupCannotSurviveDeclarationChange();
     testGroupTriggerContradictsSelectedFacts();
     testAux1RingWrapIsNotLostEvidence();
     testPtRecordsSelectedByPins();

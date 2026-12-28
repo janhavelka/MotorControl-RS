@@ -1026,8 +1026,6 @@ def armed_trial(live, form, value, width_ms, *, group=False, hook=None, limit_s=
             if moving:
                 trial["continued_motion"] = moving
             trial["after"] = {a: (stops.position(s) if s else None) for a, s in reads.items()}
-            if group:
-                trial["after_reads"] = reads
     return trial
 
 
@@ -1543,25 +1541,37 @@ def run_fixed_length(live, case):
 
 def run_group_start(live, case):
     trials = []
+    live.interrupt_detail = {"trials": trials, "runs": case["runs"]}
+    guard = vars(live).get("start_guard")
     blocked = None
     for index in range(case["runs"]):
         value = case["steps"] if index % 2 == 0 else -case["steps"]
-        trial = armed_trial(live, "absolute-by", value, case["width_ms"], group=True, poll_ms=case.get("poll_ms", 50))
+        trial = armed_trial(live, "absolute-by", value, case["width_ms"], group=True,
+                            poll_ms=case.get("poll_ms", 50), settle=False)
         trial["index"] = index + 1
         trials.append(trial)
-        verdict, reason = start_verdicts([trial], DRIVES)["drive-reported"]
+        if "session_id" in trial:
+            trial["settling"] = stops.stopped_states(live)
+            try:
+                stops.require_stationary(trial["settling"])
+            except probe.BenchError as error:
+                trial["settling_error"] = str(error)
+                trial["fallback_stop"] = guard.stop() if guard else bench_group.fast_stop(live)
+                trial["fallback_settling"] = stops.stopped_states(live)
+                if any(not stops.is_settled(trial["fallback_settling"].get(a), a) for a in DRIVES):
+                    live.stop_unconfirmed = True
+                blocked = str(error)
+                break
+            trial["after"] = {a: stops.position(sample) for a, sample in trial["settling"].items()}
+        verdict, reason = start_verdicts([trial], DRIVES, case.get("tolerance", 0))["drive-reported"]
         if verdict != "PASS":
             blocked = reason
-        elif trial["finish"]["release"] is not True:
+        elif (trial.get("finish") or {}).get("release") is not True:
             blocked = "shared start session release failed"
-        else:
-            for address in DRIVES:
-                sample = trial["after_reads"].get(address)
-                if (not sample or sample["address"] != address or sample["alarm"] != 0
-                        or sample["motion"] & (ALARM | RELEASED) or stops.moving(sample)
-                        or trial["after"][address] is None):
-                    blocked = "drive %d lacks a checked stopped read after the shared start" % address
-                    break
+        elif not trial.get("settling"):
+            blocked = "shared start lacks checked standstill"
+        elif guard:
+            guard.check_completion(trial)
         if blocked:
             break
     return {"trials": trials, "summary": summarize_starts(trials), "poll_ms": case.get("poll_ms", 50),
@@ -2189,9 +2199,11 @@ RUNNERS = {"restore-only": lambda live, case: {"note": "no motion; the run's res
            "interrupt": run_interrupt, "enable-wait": run_enable_wait}
 
 
-def run_case(live, cid):
+def run_case(live, cid, *, group_start_tolerance=0):
     live.interrupt_detail = {}
     case = dict(CASES[cid])
+    if case["kind"] == "group-start":
+        case["tolerance"] = group_start_tolerance
     if getattr(live.args, "repetitions", None):
         case["runs"] = live.args.repetitions  # A pilot or a shortened rerun; recorded in the scenario bounds.
     if case["kind"] == "enable-wait":
@@ -2207,6 +2219,8 @@ def run_case(live, cid):
         s = live.read_state(address)
         stopped[address] = bool(s) and not stops.moving(s) and not s["alarm"]
     detail["cleanup"] = {"outputs_off": off["outputs_off"], "stopped": stopped}
+    if case["kind"] == "group-start" and not (off["outputs_off"] and all(stopped.values())):
+        detail["continuation_blocked"] = detail.get("continuation_blocked") or "shared start cleanup unconfirmed"
     return detail
 
 

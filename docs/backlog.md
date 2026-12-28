@@ -522,7 +522,9 @@ Neither method establishes shaft-to-shaft timing.
   width unchanged. Do not equate pulse width with poll interval.
 - **Restoration.** The [offline checks](reports/2026-12-27_offline_followup.md#multiple-drives)
   distinguish the original profile from R1's later snapshot on each drive.
-  [Stage 11](prompts/ess_driver/11_bus.md) needs physical evidence of
+  [Stage 11](reports/2026-12-28_ess_11.md) repeats the per-member controls
+  offline. Physical qualification still needs drive 4's independent minimum
+  rpm, a compatible image and physical evidence of
   member-specific stops, freshness and readback after each
   change. Verify [per-drive profile restoration](bench_scenarios.md#wired-soak-and-stress-results)
   on success, abort and selection changes before affected group and

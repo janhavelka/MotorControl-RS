@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -3846,16 +3847,41 @@ class WiredBench09MinorTest(unittest.TestCase):
 
     def test_group_start_passes_the_case_poll_interval(self):
         calls = []
-        def trial(live, form, value, width, group=False, poll_ms=50):
-            calls.append((form, value, group, poll_ms))
-            return {}
+        def trial(live, form, value, width, *, group, poll_ms, settle):
+            calls.append((form, value, group, poll_ms, settle))
+            results = {a: _result(value, value) for a in starts.DRIVES}
+            return dict(session_id=300, analysis=starts.start_trial(_session(results), []), finish={'release': True})
+        live = SimpleNamespace(read_state=lambda a: dict(address=a, alarm=0, motion=0, speed=0, position_words=[0, 900]))
         with patch.object(starts, 'armed_trial', side_effect=trial):
-            out = starts.run_group_start(object(), dict(starts.CASES['B1p'], runs=2))
-        self.assertEqual(calls, [('absolute-by', 2000, True, 20), ('absolute-by', -2000, True, 20)])
+            out = starts.run_group_start(live, dict(starts.CASES['B1p'], runs=2))
+            starts.run_group_start(live, dict(starts.CASES['B1'], runs=1))
+        self.assertEqual(calls, [('absolute-by', 2000, True, 20, False), ('absolute-by', -2000, True, 20, False),
+                                 ('absolute-by', 2000, True, 50, False)])
         self.assertEqual(out['poll_ms'], 20)
-        with patch.object(starts, 'armed_trial', side_effect=trial):
-            starts.run_group_start(object(), dict(starts.CASES['B1'], runs=1))
-        self.assertEqual(calls[-1][3], 50)
+
+    def test_group_start_blocks_return_on_a_failed_member_or_unsettled_motion(self):
+        for endpoint, drift, released in ((1991, False, True), (2000, True, True), (2000, False, False)):
+            with self.subTest(endpoint=endpoint, drift=drift, released=released):
+                counts = {a: 0 for a in starts.DRIVES}
+
+                def read(a):
+                    counts[a] += 1
+                    p = 902 if drift and a == 4 and counts[a] == 2 else 900
+                    return dict(address=a, alarm=0, motion=0, speed=0, position_words=[0, p])
+
+                live = SimpleNamespace(read_state=read)
+                results = {a: _result(endpoint if a == 4 else 2000, 2000) for a in starts.DRIVES}
+                trial = dict(session_id=300, analysis=starts.start_trial(_session(results), []), finish={'release': released})
+                with patch.object(starts, 'armed_trial', return_value=trial) as arm, \
+                        patch.object(starts.bench_group, 'fast_stop', return_value={'ok': True}) as stop:
+                    out = starts.run_group_start(live, dict(starts.CASES['B1'], runs=2))
+                arm.assert_called_once()
+                self.assertTrue(out['continuation_blocked'])
+                self.assertEqual(stop.call_count, int(drift))
+                self.assertEqual(out['trials'][0]['analysis']['members'][1]['outcome'], 'attributed')
+                if drift:
+                    self.assertEqual(trial['settling'][4]['first']['position_words'], [0, 900])
+                    self.assertEqual(trial['settling'][4]['position_words'], [0, 902])
 
     def test_b1p_verdict_reports_the_achieved_spacing(self):
         edges = [{'at_us': 1_014_000, 'active': False}]
