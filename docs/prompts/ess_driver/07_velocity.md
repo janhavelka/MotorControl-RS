@@ -1,6 +1,6 @@
 # 07 Velocity, JOG and stored speed records
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [01](../../archive/prompts/ess_driver/01_coverage.md), [05](05_terminals.md), [13](../../archive/prompts/ess_driver/13_position_readiness.md). Gate: **G2**.
+Apply [COMMON.md](COMMON.md). Prerequisites: [01](../../archive/prompts/ess_driver/01_coverage.md), [05](05_terminals.md), [13](../../archive/prompts/ess_driver/13_position_readiness.md). Gate: **G0**.
 
 ## Objective and boundaries
 
@@ -71,25 +71,23 @@ Inspect `Velocity.cpp`, `Segments.cpp`, `ParameterWriteApp.h`, `InputStartApp.h`
    Prevent automatic repeat and premature inverse. Keep independent
    emergency stops available. Require stable standstill and same-drive
    restoration before another trial.
+7. Retain the [selector and signed input controls](../../reports/2026-12-27_offline_followup.md#input-assignments)
+   and the V1 restore evidence checks. Test the missing or incompatible
+   `--v1-restore-relation` refusal offline before considering V1. Require
+   independent evidence for the original word on the selected drive. Keep
+   PT/PV and JOG controls independent of ordinary position calibration
+   unless a separate position command actually needs that evidence.
+8. Build and verify each admissible case, its planner and grader with
+   fakes. Require machine-checked refusals for unsafe or unsupported routes.
+   Retain the PV3 second-edge gap and disarm evidence. Hand off executable
+   selectors and result fields to [20](20_hil_runner.md).
 
 ## Bench procedure
 
-Retain the [selector and signed input controls](../../reports/2026-12-27_offline_followup.md#input-assignments)
-and the V1 restore evidence checks. Test the missing or incompatible
-`--v1-restore-relation` refusal offline before considering V1. Require
-independent evidence for the original word on the selected drive. Keep
-PT/PV and JOG controls independent of ordinary position calibration
-unless a separate position command actually needs that evidence.
-
-Use `velocity-jog-pv` J1/J2/J3n and PV1/PV4 as controls. Retain
-[PV3n](../../reports/2026-12-10_wired_bench_21_signed_records.md#phase-d-image-p)
-as a negative-speed edge control. Run PV6 alone.
-Compare a fresh control with a previous positive or negative limit stop,
-an idle limit press, both directions, JOG and speed input as admissible.
-Track the first attempted start per drive without automatic repetition.
-Use `input-start-single` A11e only with evidence that can distinguish the
-switch time, observed position and following error. Bound every run and
-check the stop and restored words.
+None: gate G0. Run the [physical comparisons](12_qualification.md#velocity-comparisons)
+only through the frozen campaign after 21. Accept this stage on verified
+implementation, host tests and explicit exclusions. Preserve earlier
+hardware failures and missing measurements as open in the handoff.
 
 ## Error cases and negative tests
 
@@ -104,7 +102,7 @@ reply. Require a fresh checked read after unknown execution before reuse.
 ## Verify and exit
 
 **Checks.** Run velocity, input-start, group and harness tests. Verify both
-effective ramp words, end reason and restored state.
+effective ramp words, end reason and restored state using simulated inputs.
 
 **Acceptance.** Show setup and restoration without a start. For PV6
 require tracked stop attempts per drive. On unknown execution, no

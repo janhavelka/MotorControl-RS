@@ -57,7 +57,8 @@ Check at least the following areas, using the current assignment IDs.
 | 17–18 | K1 and K2 cleanup, controller resets, USB saturation, restart evidence and verified saved fields |
 | 04–08 | Homing, limits, PT and PV variants, trigger and feedback ambiguity, ordinary and shared start speeds, tuning exclusions |
 | 09–11 | Communication and persistence, transport faults, discovery and per-member evidence |
-| 12 | Admission to regression, frozen images, workload credit, final evidence and consumer handoff |
+| 19–21 | Resolve software gaps across profiles, implement and rehearse the campaign runner and verify frozen images |
+| 12 | Run the approved physical cases, grade workloads, record gaps and hand off evidence |
 
 ## Repair the execution plan
 
@@ -83,10 +84,12 @@ Check at least the following areas, using the current assignment IDs.
 - Reconcile the manifest, preambles, README tables, COMMON, index,
   backlog, roadmap and verification guide. Keep the manifest in execution
   order. Dependencies must appear earlier even when IDs are larger.
-  Keep 12 last with all other IDs as direct prerequisites. Preserve
+  Schedule only 07, 19, 20 and 21 at G0. Keep all implementation,
+  offline tests and runner work there. Keep 12 separately selected
+  and last with all other IDs as direct prerequisites. Preserve
   [archived sources](../archive/prompts/ess_driver/README.md), flags
-  and dated prerequisites until deliberately reopened under the handoff
-  rules. Keep blocked 04 distinct from completed work. Do not reset
+  and dated prerequisites, including in-place case specifications.
+  Keep historical blockers distinct from completed work. Do not reset
   progress or mark a stage complete for writing its instructions.
 - Repair validator and test assumptions where the intended graph changes.
   Preserve checks against missing, duplicate, self and later dependencies,

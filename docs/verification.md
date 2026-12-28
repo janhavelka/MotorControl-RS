@@ -143,8 +143,14 @@ their historical owners and current stage links. For the
 [AgentCore handoff](prompts/ess_driver/README.md#agentcore-handoff),
 the checker resolves archived filenames under
 [`docs/archive/prompts/ess_driver`](archive/prompts/ess_driver/README.md).
-Each requires its own dated report and a Complete row. Only 04 may
-remain archived while Blocked. Keep 15 independent of group
+The in-place case specifications 05, 06 and 08–11 retain their cited
+paths. All archived assignments require a dated report and a Complete
+row, except 04, 05, 06, 08 and 11 may retain their Blocked outcomes.
+Use `python scripts/hil.py --check` to validate the offline inventory
+and `python scripts/hil.py --plan` to inspect it. The tests enforce
+the G0 queue 07, 19, 20, 21 before the separately selected physical
+campaign in 12. An inventory check cannot grant execution or qualification.
+Keep 15 independent of group
 readiness and 18 independent of endurance cleanup. The lead verifies
 the actual evidence, CI and synchronization separately. CTest runs both
 checks.

@@ -1,6 +1,8 @@
 # 12B — LC57BK qualification and release reconciliation
 
-Execute this stage under [the execution contract](execution_contract.md).
+Use these cases within the [RS campaign](../ess_driver/12_qualification.md#other-profiles)
+under [the execution contract](execution_contract.md). Hold all changes,
+automation and offline checks in [19–21](../ess_driver/README.md#where-to-start).
 
 ## Software closeout
 
@@ -40,7 +42,8 @@ Qualify only the named subset.
    unattended soak is implied by this stage.
 6. If failures occur, deliberately reproduce within authorization and retain
    bounded diagnostics for root-cause analysis. Keep failed aggregates and raw
-   evidence; after a proper fix rerun the original scenario and short regression.
+   evidence. Return defects to G0 and require a new verified candidate
+   and admission before rerunning the original scenario and short regression.
    Leave an unresolved investigation when the distinguishing measurement is absent.
 
 ## Completion criteria

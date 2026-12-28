@@ -15,6 +15,9 @@ dated report and records the exclusions for later stages.
   completed offline. Physical qualification stays with their callers.
 - [04](04_homing.md) is **Blocked**. Preserve the
   [homing disposition](../../../reports/2026-12-26_ess_04.md) for 12.
-  Reopening 04 requires returning the file to its original path,
-  updating links, removing its archive flag and checking the queue
-  before resuming the interrupted review.
+  Keep the original result. Resolve software gaps in 19 and 20.
+  Only 12 can execute admitted cases after verification in 21.
+
+The [case register](../../../prompts/ess_driver/README.md#assignments)
+also retains 05, 06 and 08–11 at their cited paths with `case_spec`
+and `archived` set. They remain outside the dispatch queue.

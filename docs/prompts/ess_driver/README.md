@@ -8,48 +8,53 @@ A documented refusal is a valid result for a disputed operation.
 
 ## Where to start
 
-Load `docs/prompts/ess_driver`. For a fresh selection choose **Only the
-next prompt** and check for [09_persistence.md](09_persistence.md).
-The first two assignments are independent G1 procedures. Start offline
-and apply the [live gates](COMMON.md#gates-and-live-work) before any
-bench access. No G0 implementation remains in the picker.
+Run `python scripts/hil.py --plan` at the repository root. This offline
+command lists qualification groups, outstanding software stages and
+historical case IDs by image. It checks the stage 01 expected keys,
+map and observations together. The recorded verdicts belong only to
+the original images. Use `python scripts/hil.py --check` for a short check.
+It never imports device drivers, opens a port or grants qualification.
+Stage 20 must deliver the execution and grading paths before stage 21
+can freeze a candidate. Reuse the existing individual tools as components.
 
-| Runner order | Stage and disposition |
-| --- | --- |
-| 1–2 | [09](09_persistence.md) rechecks the [SAVE witness and quiet interval](../../reports/2026-12-27_ess_17_18_audit.md) before S0. [10](10_transport.md) covers transport and discovery. Neither requires L1. |
-| 3 | [05](05_terminals.md) is [blocked on drive 4 L1 evidence](../../reports/2026-12-28_ess_05_review.md#resume-conditions). Preserve the [recovery](../../reports/2026-12-27_offline_followup.md#bench-recovery) and [readiness audit](../../reports/2026-12-27_ess_13_14_audit.md). Never repeat the original inverse. Require three qualifying L1 trials before separate S4 mode 1. |
-| 4–5 | [06](06_position_records.md) and [07](07_velocity.md) need a reviewed disposition for 05. Recheck the [PT return and abort path](../../reports/2026-12-27_ess_15_16_audit.md) before reopening affected trials. |
-| 6–7 | [08](08_tuning.md) retains the tuning exclusions and interrupted review. [11](11_bus.md) needs the 10 results and the group readiness evidence. |
-| 8 | [12](12_qualification.md) runs last. Check all 17 prerequisite outcomes, including the exclusions from 04 and the physical work left by the G0 audits. |
+| Order | Work | Output |
+| --- | --- | --- |
+| 1 | [07](07_velocity.md) · offline | Velocity, JOG, PV, F2 and PV6 software and regressions |
+| 2 | [19](19_driver_closeout.md) · offline | Close remaining driver, owner and restoration gaps for every retained assignment and both Lichuan profiles |
+| 3 | [20](20_hil_runner.md) · offline | One campaign runner with bounded dispatch, grading and simulated rehearsal |
+| 4 | [21](21_candidate.md) · offline | Verify consumers, both firmware builds, exclusions and candidate identity |
+| 5 | [12](12_qualification.md) · separately selected HIL | Execute the frozen cases and publish evidence by fixture and image |
 
 ## AgentCore handoff
 
-1. Keep the old scheduled tasks disabled. A runner waiting for usage can
-   retain an old selection. Verify the checkout lock is free, the prior
-   session has ended and `main` is clean and synchronized. Check the
-   [bench state](../../hardware_bench.md#latest-recorded-image-and-settings)
-   and `build/bench/live-open.md` before planning any live work.
-2. Run `python scripts/check_promptset.py` from the repository root.
-   Load the folder afresh with pushes enabled. Check the filename at
-   confirmation. The original stage IDs differ from picker positions.
-   **All remaining prompts** includes blocked reviews and G2 motion.
-   Choose one eligible stage at a time.
-3. For a later independent stage use **Choose prompts…**, clear the
-   preselection and select just that file. The picker does not enforce
-   prerequisites. Compare the [status table](#status), dated reports
-   and [Git checkpoints](../../reports/2026-12-27_ess_prompt_review.md#agentcore-queue-after-the-audits).
-   The current assignments apply even when the
-   runner resumes directly at review.
-4. A blocker stops the queue with a local commit. After AgentCore
-   releases the checkout, reconcile and push that commit before a new
-   run. Preserve the first failure and skip dependent cases.
-   See the [review rules](COMMON.md#agentcore-work-and-review).
+1. Keep the old scheduled tasks disabled. Check the checkout lock,
+   runner state and clean synchronized `main` before starting. A parked
+   selection may predate this order. Resume a pending host review before
+   choosing the next prompt. Never resume a parked bench selection. Use
+   `python scripts/check_promptset.py` and compare the [ledger](#status)
+   with current Git checkpoints, reports and actual implementation.
+2. Load `docs/prompts/ess_driver` with pushes enabled. Select the eligible
+   **host** assignments in order. The first is 07. Use **Choose prompts…**
+   to exclude the physical stage. The picker can include 12 and does not
+   enforce the dependencies. **All remaining prompts** would cross the bench
+   boundary. Verify the filename and stage number.
+3. Accept the recorded outcomes for the archived case specifications
+   as inputs, including the unresolved limits of 04, 05, 06, 08 and 11.
+   The original archive holds 01–04 and 13–18. `case_spec` marks 05, 06,
+   08–11 retained here at their cited paths. Each remains excluded from
+   dispatch. Complete each new software prerequisite, including its
+   independent review, before proceeding. A new blocker stops the queue.
+   Once the checkout is released the lead reconciles and pushes the local
+   checkpoint and reviews the [resume rules](COMMON.md#agentcore-work-and-review).
+4. End automatic work at 21. Select 12 separately for a frozen candidate
+   with the required authorization, fixture and [live gates](COMMON.md#gates-and-live-work).
+   Check [bench state](../../hardware_bench.md#latest-recorded-image-and-settings)
+   and the exclusive `build/bench/live-open.md` record. No hardware runs during preparation.
+   A defect or missing software route during HIL returns to offline work
+   and a new freeze. Keep previous failures and never replay uncertain writes.
 
-The [archive](../../archive/prompts/ess_driver/README.md) keeps 01–03
-and 13–18 complete and 04 blocked. Their filenames and dependencies
-remain in [SEQUENCE.json](SEQUENCE.json). Physical qualification stays
-open where recorded. Use the [lead preparation prompt](../prepare_ess_driver.md)
-outside the queue for later updates.
+The [lead preparation prompt](../prepare_ess_driver.md) remains outside
+this queue.
 
 ## Assignments
 
@@ -69,10 +74,13 @@ outside the queue for later updates.
 | [10](10_transport.md) | RTU framing, failures and discovery | 01 | 17–19, standalone 09 | G1 |
 | [05](05_terminals.md) | Terminal functions and limits | 01, 03, 13 | 02–07, 11 | G2 |
 | [06](06_position_records.md) | Stored position records and selection | 01, 05, 13, 14, 16 | 09, 10, 13, 21 | G2 |
-| [07](07_velocity.md) | Velocity, JOG and stored speed records | 01, 05, 13 | 09, 14, 18 F2, 21 | G2 |
+| [07](07_velocity.md) | Velocity, JOG and stored speed records | 01, 05, 13 | 09, 14, 18 F2, 21 | G0 |
 | [08](08_tuning.md) | Drive configuration and tuning | 01, 13 | 10, 15, 16 | G2 |
 | [11](11_bus.md) | Independent drives on a shared bus | 01, 10, 13, 14 | 09, 19, multi-drive 03/07 | G2 |
-| [12](12_qualification.md) | Regression, soak and firmware handoff | 01, 02, 03, 04, 05, 06, 07, 08, 09, 10, 11, 13, 14, 15, 16, 17, 18 | 20, standalone 08/12/13/19 | G2 |
+| [19](19_driver_closeout.md) | Close driver and recovery gaps offline | 01, 02, 03, 04, 05, 06, 07, 08, 09, 10, 11, 13, 14, 15, 16, 17, 18 | 02–19, 21 and profile cases | G0 |
+| [20](20_hil_runner.md) | Build and rehearse the HIL runner | 19 | All retained case families | G0 |
+| [21](21_candidate.md) | Verify and freeze the software candidate | 19, 20 | Candidate builds and simulated campaigns | G0 |
+| [12](12_qualification.md) | Regression, soak and firmware handoff | 01, 02, 03, 04, 05, 06, 07, 08, 09, 10, 11, 13, 14, 15, 16, 17, 18, 19, 20, 21 | All approved cases and workloads | G2 |
 
 [SEQUENCE.json](SEQUENCE.json) records the dependency graph. G0 is offline,
 G1 excludes motion and G2 includes bounded motion. G3 cases need external
@@ -81,14 +89,30 @@ result, including any exclusions. Carry those exclusions forward and skip
 only dependent cases. A failed stop or unsafe ending state blocks further
 live work until resolved.
 
+### Where to close each gap
+
+The earlier assignments contain both code requirements and bench
+instructions. Keep their IDs in every case record. Use 21 to verify the
+handoff for all rows before selecting any part of 12.
+
+| Source | Software and simulation | Evidence in 12 |
+| --- | --- | --- |
+| 01–03, 15 | 19 checks public callers, action failures and the two-word inverse. 20 checks case attribution and stops. | Baseline, stop, actions, eligible pair trials and per-image coverage |
+| 04–05, 13–14 | 19 checks homing, start-speed and membership guards. 20 enforces independent evidence and trial order. | H cases, terminals, L1 before separate S4 mode 1 where admitted |
+| 06–08, 16 | 07 owns velocity, JOG, F2 and PV6. 19 closes PT returns and tuning. 20 grades selectors, restoration and exclusions. | Admitted PT/PV, limit interactions and setting effects |
+| 09–11, 18 | 19 checks persistence, timing, discovery and group cleanup. 20 handles independent outcomes. | Eligible G1 controls and bounded multi-drive trials |
+| 17, original 12 | 20 completes workload accounting. 21 verifies both frameworks, consumers, strict coverage and fault simulations. | Smoke, segmented K1, both K2 comparisons and restoration per image |
+| LC57BK 12A/12B, TL57 12 | 19 rechecks supported operations. 20 implements separate fixture branches. | Authorized first contact and supported procedures per actual fixture |
+
 ## Status
 
 Existing evidence stays credited to the images on which it was obtained.
 Retain previous report links and add each dated result and remaining limit.
-Revisit Blocked rows only when the recorded blocker changes. In particular,
-05 must reach a reviewed Complete or Blocked outcome before 06 or 07.
-If only the independent speed measurement is missing after local work,
-record that blocker. Continue independent cases with explicit exclusions.
+Treat the Blocked rows of retained specifications as historical
+outcomes. Revisit their evidence at 19 and preserve every exclusion.
+Blocked means no pass. A missing measurement alone does not block
+verified software and simulated controls. A missing implementation does.
+Record later physical results in 12 with the original case IDs.
 
 | Stage | State | Expected result |
 | --- | --- | --- |
@@ -106,10 +130,13 @@ record that blocker. Continue independent cases with explicit exclusions.
 | 10 | Complete | [28 December transport review](../../reports/2026-12-28_ess_10.md#independent-review) · D2 drive evidence with host FAIL and verified offline restoration, D3 PASS on retained Arduino. Late-byte fix verified in simulation. Electrical timing, unknown senders and consumer backend qualification remain open. |
 | 05 | Blocked | [26 December terminals](../../reports/2026-12-26_ess_05.md) · [27 December recovery](../../reports/2026-12-27_offline_followup.md#bench-recovery) and S4 mode 0 passed. [28 December review](../../reports/2026-12-28_ess_05_review.md) · L1 refused before TX. Need independent minimum rpm and activation evidence for drive 4 word 30, then three L1 passes before S4 mode 1. L9 stays plan-only. |
 | 06 | Blocked | [PT records reviewed 27 December](../../reports/2026-12-26_ess_06.md) · Offline checks passed. Prove same-drive return restoration, abort cleanup and group readiness before live trials. |
-| 07 | Pending | PV, transitions and limit interactions |
+| 07 | Pending | Offline velocity, JOG, PV, transition and fault handling |
 | 08 | Blocked | [27 December tuning](../../reports/2026-12-27_ess_08.md) · Qualify returns, start speed and setting effects separately. Keep T12 FAIL. |
 | 11 | Blocked | [28 December independent review](../../reports/2026-12-28_ess_11.md#independent-review-findings) · Offline checks passed. G2 needs drive 4 minimum rpm and activation evidence for word 30 on the exact layout, a compatible image and fresh per-member checks. L9 stays plan-only. |
-| 12 | Pending | Image-specific qualification and workload results |
+| 19 | Pending | Driver, recovery and refusal tests for remaining supported operations |
+| 20 | Pending | Single runner with real adapters, simulated runs and complete grading |
+| 21 | Pending | Tested software and frozen candidate with separate fixture plans |
+| 12 | Pending | Physical campaign, exclusions and image-specific workload results |
 
 ## How to read old records
 
@@ -128,5 +155,5 @@ Read the [drive source review](../../reference/16_ess_driver_reaudit.md),
 [existing-bench results](../../reports/2026-12-15_existing_bench_leftovers.md),
 [camera observations](../../reports/2026-12-16_camera_campaign_2.md) and
 [release regression](../../reports/2026-12-16_release_1.2.0.md) before
-treating any earlier open item as untested. Other profiles have their
-[own qualification procedures](../README.md).
+treating any earlier open item as untested. Other profiles have [separate fixture procedures](../README.md)
+within the campaign. Do not mix fixtures or observations.

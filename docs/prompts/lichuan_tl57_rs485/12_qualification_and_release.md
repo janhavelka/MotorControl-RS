@@ -1,7 +1,9 @@
 # 12 — Qualify the exact TL57 scope and close implementation handoffs
 
-Follow the [execution contract](execution_contract.md). Audit all stage handoffs,
-actual code/callers/tests and outstanding TL-D issues before choosing a test subset.
+Use these cases within the [RS campaign](../ess_driver/12_qualification.md#other-profiles)
+under the [execution contract](execution_contract.md). Audit all stage handoffs,
+code, callers, tests and outstanding TL-D issues in [19–21](../ess_driver/README.md#where-to-start)
+and complete automation and offline verification before candidate selection.
 
 Items 1 and 2 closed on 14 December 2026 under owner decision D23.
 The [software review](../../reports/2026-12-14_tl57_12_software_closeout.md)
@@ -24,9 +26,10 @@ TL57 commands to the COM13 ESS bench.
    electrical timing, independent shaft measurements and broader stress into their
    actual fixture gates. Do not substitute unattended unbounded velocity or moving
    link-loss tests. A long soak requires its own authorized scope.
-6. Reproduce failures deliberately, preserve competing-cause diagnostics, fix the
-   established cause and rerun the original scenario plus regression. Unknown cause
-   remains open, with the missing measurement named; never hide it with retries.
+6. Preserve failures and competing-cause diagnostics. Return defects
+   to G0 and require a new verified candidate and admission before
+   rerunning the original scenario and regression. Leave an unknown cause
+   open with the missing measurement named. Never hide it with retries.
 
 Publish a dated report and updated scope/backlog/roadmap: exact images/commits,
 models, operations, limits, passes, failures, unrun checks and remaining issues.

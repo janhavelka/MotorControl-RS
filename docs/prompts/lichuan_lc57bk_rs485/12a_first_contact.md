@@ -1,10 +1,12 @@
 # 12A — LC57BK first-contact questions
 
-Execute under [the execution contract](execution_contract.md) only when an exact
-LC57BK fixture and applicable authorization exist. Status: NOT STARTED;
-hardware NOT TESTED. This stage does not authorize hardware experiments or use
-the ESS bench. It can run before 12B: Q1/Q2 after 03, finite position observations
-after 05, other features after their real API/CLI route exists.
+Use these questions within the [RS campaign](../ess_driver/12_qualification.md#other-profiles)
+under [the execution contract](execution_contract.md) only after the
+[candidate freeze](../ess_driver/21_candidate.md). Require an exact
+LC57BK fixture and applicable authorization. Hardware remains NOT TESTED.
+Never use the ESS bench. Start with Q1/Q2 before 12B, retaining the stage
+03 prerequisites. Require 05 for finite position observations and each
+feature's verified API/CLI and runner path before admission.
 
 Before first power, record the free-shaft arrangement and actual fixture.
 `0x0017=1` can start homing at power-up before any read. Retain firmware,

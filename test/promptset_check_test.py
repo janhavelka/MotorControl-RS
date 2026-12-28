@@ -174,15 +174,92 @@ class PromptsetCheck(unittest.TestCase):
     def test_ess_gates_and_final_prerequisites(self):
         sequence = json.loads((ESS / "SEQUENCE.json").read_text(encoding="utf-8"))
         stages = {p["id"]: p for p in sequence["prompts"]}
-        self.assertEqual(set(stages), set(range(1, 19)))
+        self.assertEqual(set(stages), set(range(1, 22)))
         self.assertEqual(list(stages)[:9], [1, 2, 3, 13, 14, 15, 16, 17, 18])
         self.assertEqual([i for i, stage in stages.items() if not stage.get("archived")],
-                         [9, 10, 5, 6, 7, 8, 11, 12])
+                         [7, 19, 20, 21, 12])
         self.assertEqual(sequence["prompts"][-1]["id"], 12)
-        for gate, ids in (("G0", [1, 13, 14, 15, 16, 17, 18]), ("G1", [9, 10]),
-                          ("G2", [2, 3, 4, 5, 6, 7, 8, 11, 12])):
+        for gate, ids in (("G0", [1, 7, 13, 14, 15, 16, 17, 18, 19, 20, 21]), ("G1", [9, 10]),
+                          ("G2", [2, 3, 4, 5, 6, 8, 11, 12])):
             self.assertEqual({i for i, stage in stages.items() if stage["gate"] == gate}, set(ids))
         self.assertCountEqual(stages[12]["depends_on"], set(stages) - {12})
+
+    def test_retained_procedures_require_evidence_and_cannot_reenter_queue(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = self.copy_queue(root)
+            sequence = folder / "SEQUENCE.json"
+            original = sequence.read_text(encoding="utf-8")
+            for stage, key, value in [(5, "archived", False), (6, "case_spec", False),
+                                      (8, "case_spec", 1), (12, "kind", "work"),
+                                      (12, "phase", "host"), (20, "phase", "qualification")]:
+                with self.subTest(stage=stage, key=key):
+                    data = json.loads(original)
+                    next(p for p in data["prompts"] if p["id"] == stage)[key] = value
+                    sequence.write_text(json.dumps(data), encoding="utf-8")
+                    self.assertTrue(checker.check(folder))
+            sequence.write_text(original, encoding="utf-8")
+            for report in (root / "docs/reports").glob("*_ess_05.md"):
+                report.write_text("", encoding="utf-8")
+            self.assertIn("README.md: archived 05 needs a dated ESS 05 report", checker.check(folder))
+
+    def test_software_must_finish_before_qualification(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            index = self.copy_queue(Path(tmp)) / "README.md"
+            original = index.read_text(encoding="utf-8")
+
+            def progress(stage, state, text):
+                return re.sub(rf"^\| {stage:02d} \| \w+ \|", f"| {stage:02d} | {state} |", text, flags=re.M)
+
+            accepted = original
+            for stage in (7, 19, 20, 21, 12):
+                accepted = progress(stage, "Complete", accepted)
+            index.write_text(accepted, encoding="utf-8")
+            self.assertEqual(checker.check(index.parent), [])
+            for before, after in ((7, 19), (19, 20), (20, 21), (21, 12)):
+                for state in ("Partial", "Complete"):
+                    with self.subTest(stage=after, state=state):
+                        invalid = progress(before, "Blocked", progress(after, state, accepted))
+                        index.write_text(invalid, encoding="utf-8")
+                        self.assertIn(f"README.md: {after:02d} requires completed software stage {before:02d}",
+                                      checker.check(index.parent))
+
+    def test_physical_prompt_excludes_implementation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = self.copy_queue(Path(tmp))
+            prompt = folder / "12_qualification.md"
+            prompt.write_text(prompt.read_text(encoding="utf-8") + "\n## Implement\n", encoding="utf-8")
+            self.assertIn("12_qualification.md: move implementation to a G0 prompt", checker.check(folder))
+
+    def test_hil_inventory_is_offline_and_covers_all_profiles(self):
+        command = [sys.executable, "-B", ROOT / "scripts/hil.py"]
+        report = subprocess.run(command + ["--plan"], capture_output=True, text=True, check=True)
+        plan = json.loads(report.stdout)
+        self.assertIs(plan["execution_enabled"], False)
+        self.assertEqual([s["id"] for s in plan["stages"] if s["role"] == "host"], [7, 19, 20, 21])
+        self.assertEqual([s["id"] for s in plan["stages"] if s["role"] == "qualification"], [12])
+        for stage in plan["stages"]:
+            self.assertTrue((ROOT / stage["source"]).is_file())
+            if stage["role"] == "host":
+                self.assertEqual(stage["id"] in plan["pending_software"], stage["state"] != "Complete")
+        profiles = plan["profiles"]
+        self.assertEqual(len(profiles["LC57BK"]["12A"]["cases"]), 12)
+        self.assertEqual(profiles["TL57"]["12"]["cases"], list("3456"))
+        ess = profiles["ESS"]
+        history = ess["historical_evidence"]
+        self.assertEqual(set(history), {"arduino", "idf"})
+        self.assertNotEqual(history["arduino"]["image"], history["idf"]["image"])
+        self.assertIn("B08v", history["arduino"]["case_ids"])
+        failed = history["arduino"]["failed_trials"]
+        self.assertEqual(len(failed), history["arduino"]["recorded_verdicts"]["FAIL"])
+        self.assertEqual(list(failed.values()).count("B08v"), 3)
+        self.assertIn("velocity-jog-pv", ess["scenario_names"])
+        self.assertIn("quick", ess["scenario_names"])
+        self.assertEqual(len(ess["K1"]["cases"]), 14)
+        self.assertEqual(ess["K2"]["mixes"], ["standard", "extended"])
+        self.assertFalse(ess["smoke"]["workload_credit"])
+        for extra in ([], ["--run"], ["--plan", "--port", "INVALID"], ["--pla"]):
+            self.assertEqual(subprocess.run(command + extra, capture_output=True).returncode, 2)
 
     def test_ess_stage_handoffs(self):
         sequence = json.loads((ESS / "SEQUENCE.json").read_text(encoding="utf-8"))
@@ -193,6 +270,7 @@ class PromptsetCheck(unittest.TestCase):
             13: {1, 2}, 14: {1, 13}, 15: {1, 2}, 16: {1, 13, 14}, 17: {1, 13, 14, 16}, 18: {1},
             4: {1, 3}, 5: {1, 3, 13}, 6: {1, 5, 13, 14, 16}, 7: {1, 5, 13}, 8: {1, 13},
             9: {1, 18}, 10: {1}, 11: {1, 10, 13, 14},
+            19: set(range(1, 19)) - {12}, 20: {19}, 21: {19, 20},
         }.items():
             with self.subTest(stage=stage):
                 self.assertEqual(deps[stage], required)
@@ -200,7 +278,7 @@ class PromptsetCheck(unittest.TestCase):
     def test_historical_gap_owners_and_current_links(self):
         ledger = json.loads((ROOT / "docs/reference/ess_rs_operations.json").read_text(encoding="utf-8"))
         sequence = json.loads((ESS / "SEQUENCE.json").read_text(encoding="utf-8"))
-        files = {f"{p['id']:02}": (ARCHIVE if p.get("archived") else ESS) / p["file"]
+        files = {f"{p['id']:02}": (ARCHIVE if p.get("archived") and not p.get("case_spec") else ESS) / p["file"]
                  for p in sequence["prompts"]}
 
         current = {"homing_methods_remaining": "04", "homing_nonzero_offset": "04",

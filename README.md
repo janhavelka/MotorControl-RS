@@ -14,7 +14,10 @@ The [three-drive bench](docs/hardware_bench.md) is back at baseline.
 Drive 4 still requires independent start-speed evidence before L1 can run.
 The [backlog](docs/backlog.md) tracks open
 findings and the [ESS plan](docs/prompts/ess_driver/README.md#status)
-records each stage's status. Firmware authors can
+records each stage's status. Inspect the offline qualification inventory
+with `python scripts/hil.py --plan`. Finish 07 and 19–21 offline before
+selecting the [physical campaign](docs/prompts/ess_driver/12_qualification.md).
+Firmware authors can
 [connect an adapter](docs/architecture.md#firmware-adapter). Machine workflows,
 coordination and recovery policy stay in the consumer.
 

@@ -8,12 +8,14 @@ For AgentCore, use only `docs/prompts/ess_driver`. Follow the
 [handoff](ess_driver/README.md#agentcore-handoff) and
 [execution contract](ess_driver/COMMON.md#agentcore-work-and-review).
 Check the [ESS status table](ess_driver/README.md#status) and its reports
-before resuming. Both Lichuan families have separate physical qualification
-procedures outside this queue.
+before resuming. Run `python scripts/hil.py --plan` at the repository root
+for an offline inventory of the three profile branches. End automatic work
+at 21. Select [one physical campaign](ess_driver/12_qualification.md)
+separately after candidate approval. Keep unmatched fixtures NOT RUN.
 
 | Drive | Start here | Scope |
 | --- | --- | --- |
-| ESS23-RS20 | [8 active assignments](ess_driver/README.md) · [execution contract](ess_driver/COMMON.md) | Start with [09](ess_driver/09_persistence.md), then [10](ess_driver/10_transport.md). Both are G1. The [archive](../archive/prompts/ess_driver/README.md) retains nine completed stages and blocked 04. Stage 12 remains last. |
+| ESS23-RS20 | [Active assignments](ess_driver/README.md) · [execution contract](ess_driver/COMMON.md) | Resume 07 offline. Complete driver and safety gaps in 19, runner and grading in 20, verification and candidate freeze in 21. Stage 12 runs the approved cases. |
 | Lichuan LC57BK-R / RC | [Set](lichuan_lc57bk_rs485/README.md) · [12A first contact](lichuan_lc57bk_rs485/12a_first_contact.md) · [12B qualification](lichuan_lc57bk_rs485/12_qualification_and_release.md) | Software closeout recorded. Physical work awaits a matching fixture. |
 | Lichuan TLO57R / TLC57R | [Set](lichuan_tl57_rs485/README.md) · [12 qualification](lichuan_tl57_rs485/12_qualification_and_release.md) | Software closeout recorded. Physical work awaits a matching fixture. |
 

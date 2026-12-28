@@ -21,6 +21,8 @@ GATES = ("G0", "G1", "G2", "G3")
 STATES = ("Pending", "Partial", "Blocked", "Complete")
 PLACEHOLDERS = re.compile(r"\b(TODO|TBD|FIXME|XXX)\b")
 MIN_BYTES, MAX_BYTES = 2500, 24000
+CASE_SPECS = {5, 6, 8, 9, 10, 11}  # Retain paths cited by dated reports.
+SOFTWARE = (7, 19, 20, 21)
 
 
 def check_index(index, status, entry, deps, link, *, wired):
@@ -59,13 +61,13 @@ def prerequisite_link(entry, link):
 
 
 def check_archive(folder, status, label, errors):
-    """Keep the evidence for skipped prerequisites. Only 04 is parked while blocked."""
+    """Keep evidence for skipped prerequisites and the five parked blockers."""
     row = re.search(rf"^\| {label} \| (\w+) \| (.+) \|$", status, re.M)
-    allowed = ("Complete", "Blocked") if label == "04" else ("Complete",)
+    allowed = ("Complete", "Blocked") if label in {"04", "05", "06", "08", "11"} else ("Complete",)
     if not row or row[1] not in allowed:
         errors.append(f"README.md: archived {label} must be {' or '.join(allowed)}")
         return
-    names = re.findall(r"\]\(\.\./\.\./reports/(\d{4}-\d{2}-\d{2}_ess_" + label + r"\.md)\)", row[2])
+    names = re.findall(r"\]\(\.\./\.\./reports/(\d{4}-\d{2}-\d{2}_ess_" + label + r"\.md)(?:#[\w-]+)?\)", row[2])
     reports = folder.parent.parent / "reports"
     if not any((reports / name).is_file() and (reports / name).stat().st_size for name in names):
         errors.append(f"README.md: archived {label} needs a dated ESS {label} report")
@@ -103,8 +105,12 @@ def check(folder: Path) -> list[str]:
         errors.append("SEQUENCE.json: ids must be 1..N without gaps")
     ess = sequence.get("set") == "ess_driver"
     archive = folder.parent.parent / "archive/prompts/ess_driver"
-    paths = {pid: (archive if ess and p.get("archived") is True else folder) / p["file"]
+    paths = {pid: (archive if ess and p.get("archived") is True and pid not in CASE_SPECS else folder) / p["file"]
              for pid, p in by_id.items()}
+    if ess and 12 in by_id:
+        active = [pid for pid in ids if not by_id[pid].get("archived")]
+        if active != [*SOFTWARE, 12] or ids[-1] != 12:
+            errors.append("SEQUENCE.json: expected offline stages 07, 19, 20, 21 then qualification 12")
     readme = folder / "README.md"
     text = readme.read_text(encoding="utf-8") if readme.is_file() else ""
     index, _, status = text.partition("## Status\n")
@@ -117,6 +123,16 @@ def check(folder: Path) -> list[str]:
         rows = re.findall(r"^\| \[(\d+)\]\(", index, re.M)
         if rows != [f"{pid:02d}" for pid in ids]:
             errors.append("README.md: assignment order differs from SEQUENCE.json")
+        # A recorded bench blocker may precede host work. An unresolved
+        # software stage cannot authorize the next stage or qualification.
+        states = {int(i): value.strip() for i, value in
+                  re.findall(r"^\| (\d+) \| ([^|\n]+)\|", status, re.M)}
+        for before, after in zip(SOFTWARE, (*SOFTWARE[1:], 12)):
+            if states.get(after) in ("Partial", "Complete") and states.get(before) != "Complete":
+                errors.append(f"README.md: {after:02d} requires completed software stage {before:02d}")
+            deps = by_id.get(after, {}).get("depends_on")
+            if isinstance(deps, list) and before not in deps:
+                errors.append(f"SEQUENCE.json: {after:02d} must depend on {before:02d}")
     wired = sequence.get("set") == "ess_wired_bench"
     earlier = set()
     for pid in ids:
@@ -124,6 +140,14 @@ def check(folder: Path) -> list[str]:
         name = entry["file"]
         label = f"{pid:02d}"
         archived = entry.get("archived", False)
+        if ess and entry.get("case_spec", False) is not (pid in CASE_SPECS):
+            errors.append(f"{name}: wrong case_spec flag")
+        if ess and pid in CASE_SPECS and archived is not True:
+            errors.append(f"{name}: retained case specification must be archived")
+        if ess and pid in (*SOFTWARE, 12):
+            expected = ("physical", "qualification", "G2") if pid == 12 else ("work", "host", "G0")
+            if (entry.get("kind"), entry.get("phase"), entry.get("gate")) != expected:
+                errors.append(f"{name}: expected kind, phase and gate {expected}")
         if type(archived) is not bool:
             errors.append(f"{name}: archived must be a boolean")
         elif archived:
@@ -140,6 +164,8 @@ def check(folder: Path) -> list[str]:
         if not valid:
             errors.append(f"{name}: depends_on must name distinct earlier prompts")
             continue
+        if ess and pid == 12 and set(deps) != set(ids) - {12}:
+            errors.append(f"{name}: qualification must depend on every other stage")
         path = paths[pid]
         errors.extend(check_index(index, status, entry, deps, relative_link(folder, path), wired=wired))
         if not path.is_file():
@@ -161,6 +187,10 @@ def check(folder: Path) -> list[str]:
             errors.append(f"{name}: expected COMMON.md, prerequisite links for {deps} and gate {entry.get('gate')}")
         positions = []
         for heading in HEADINGS:
+            if ess and pid == 12 and heading == "## Implement":
+                if re.search(r"^## Implement\s*$", text, re.M):
+                    errors.append(f"{name}: move implementation to a G0 prompt")
+                heading = "## Candidate verification"
             matches = list(re.finditer(rf"^{re.escape(heading)}\s*$", text, re.M))
             if len(matches) != 1:
                 errors.append(f"{name}: expected one heading '{heading}', found {len(matches)}")

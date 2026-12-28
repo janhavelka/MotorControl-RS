@@ -7,6 +7,10 @@ The 12B software closeout is done
 and the physical part of 12B remain open. Physical qualification is NOT RUN; no
 LC57BK hardware has been tested and no Lichuan fixture exists on the bench.
 
+Use 12A and 12B as case specifications for the [RS campaign](../ess_driver/12_qualification.md#other-profiles).
+Finish software changes, automation and verification in [19–21](../ess_driver/README.md#where-to-start).
+The LC57BK branch requires its own fixture, approval and evidence.
+
 The profile is an independent concrete profile inside **MotorControl-RS**. It
 preserves ESS behavior and the framework-independent core. It shares the
 application seam ([shared prerequisites](../../archive/prompts/lichuan_shared/README.md))

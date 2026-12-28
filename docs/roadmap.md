@@ -6,7 +6,7 @@ The [findings and qualification backlog](backlog.md) records the current
 bench state, software defects and evidence needed to close each issue.
 The [ESS driver plan](prompts/ess_driver/README.md#status) assigns the work.
 Use the [AgentCore handoff](prompts/ess_driver/README.md#agentcore-handoff).
-Stages 09 and 10 are independent of drive 4 L1. The
+Resume 07 offline and complete 19–21 before selecting 12. The
 [stage 09 record](reports/2026-12-27_ess_09.md) carries forward the route,
 SAVE and restart limits. The [preparation review](reports/2026-12-27_ess_prompt_review.md)
 maps open software work to later hardware checks. The
@@ -54,7 +54,8 @@ that the hardware permits.
 | 04–05 | Keep homing and terminal gates separate. [05 is blocked](reports/2026-12-28_ess_05_review.md#resume-conditions) on independent minimum rpm and activation evidence for drive 4 word 30. Require three mode 0 L1 trials and verified cleanup before separate S4 mode 1. |
 | 06–08 | [Stored motion and tuning](backlog.md#stored-motion-and-tuning). Prove [PT return restoration](reports/2026-12-26_ess_06.md#return-and-cleanup-gates) and qualify each affected member on the motion declaration. [08](reports/2026-12-27_ess_08.md) remains blocked on bounded returns and independent start-speed evidence. |
 | 09–11 | [Persistence, transport](backlog.md#transport-endurance-and-platform-qualification), discovery and [multi-drive behavior](backlog.md#multi-drive-broadcast-and-input-triggered-motion) |
-| 12 | [Image-specific regression and endurance](prompts/ess_driver/12_qualification.md), limits and handoff |
+| 19–21 | [Close implementation gaps](prompts/ess_driver/19_driver_closeout.md), [complete and rehearse the HIL runner](prompts/ess_driver/20_hil_runner.md), [verify and freeze the candidate](prompts/ess_driver/21_candidate.md) |
+| 12 | [One physical campaign](prompts/ess_driver/12_qualification.md), image-specific regression and endurance, separate profile and fixture evidence, limits and handoff |
 
 Close a driver gap with a tested operation, a measured limit or an explicit
 refusal. Track unresolved failures and missing physical evidence independently.

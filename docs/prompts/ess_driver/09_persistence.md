@@ -2,6 +2,11 @@
 
 Apply [COMMON.md](COMMON.md). Prerequisites: [01](../../archive/prompts/ess_driver/01_coverage.md), [18](../../archive/prompts/ess_driver/18_persistence_evidence.md). Gate: **G1**.
 
+**Retained case specification.** Preserve this stage's [recorded outcome](README.md#status).
+Resolve remaining implementation and offline checks in [19](19_driver_closeout.md)
+and [20](20_hil_runner.md). Only [12](12_qualification.md) can select
+these physical cases. Do not dispatch this file or repeat a blocked run.
+
 ## Objective and boundaries
 
 Close commissioning and persistence evidence without stranding a drive.

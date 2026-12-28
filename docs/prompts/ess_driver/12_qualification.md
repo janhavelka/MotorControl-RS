@@ -1,22 +1,25 @@
 # 12 Regression, soak and firmware handoff
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [01](../../archive/prompts/ess_driver/01_coverage.md), [02](../../archive/prompts/ess_driver/02_stops.md), [03](../../archive/prompts/ess_driver/03_actions.md), [04](../../archive/prompts/ess_driver/04_homing.md), [05](05_terminals.md), [06](06_position_records.md), [07](07_velocity.md), [08](08_tuning.md), [09](09_persistence.md), [10](10_transport.md), [11](11_bus.md), [13](../../archive/prompts/ess_driver/13_position_readiness.md), [14](../../archive/prompts/ess_driver/14_group_readiness.md), [15](../../archive/prompts/ess_driver/15_target_pair.md), [16](../../archive/prompts/ess_driver/16_pt_restoration.md), [17](../../archive/prompts/ess_driver/17_endurance_cleanup.md), [18](../../archive/prompts/ess_driver/18_persistence_evidence.md). Gate: **G2**.
+Apply [COMMON.md](COMMON.md). Prerequisites: [01](../../archive/prompts/ess_driver/01_coverage.md), [02](../../archive/prompts/ess_driver/02_stops.md), [03](../../archive/prompts/ess_driver/03_actions.md), [04](../../archive/prompts/ess_driver/04_homing.md), [05](05_terminals.md), [06](06_position_records.md), [07](07_velocity.md), [08](08_tuning.md), [09](09_persistence.md), [10](10_transport.md), [11](11_bus.md), [13](../../archive/prompts/ess_driver/13_position_readiness.md), [14](../../archive/prompts/ess_driver/14_group_readiness.md), [15](../../archive/prompts/ess_driver/15_target_pair.md), [16](../../archive/prompts/ess_driver/16_pt_restoration.md), [17](../../archive/prompts/ess_driver/17_endurance_cleanup.md), [18](../../archive/prompts/ess_driver/18_persistence_evidence.md), [19](19_driver_closeout.md), [20](20_hil_runner.md), [21](21_candidate.md). Gate: **G2**.
 
 ## Objective and boundaries
 
-Close the ESS campaign against one identified source revision and its
-recorded reference images. Deliver a repeatable regression and a concise
-firmware integration contract. Do not tag a release or extend the machine
-application as part of this assignment.
+Qualify the frozen candidate through one [HIL runner](../../../scripts/hil.py)
+and publish one evidence report with separate fixture and image sections.
+This is the only physical assignment. Execute approved cases, collect
+observations and grade results. Never implement, build a missing harness,
+change thresholds, edit firmware or repair code during this assignment.
+Stop affected cases on a defect. Preserve failures, return fixes to G0
+and require a new verified candidate before any diagnostic rerun.
+Do not publish a release or tag.
 
 ## Read and audit
 
-Use the stage 01 expected keys, case map, companion and matrix, the
-reports for 02–11 and 13–18, including the archived 04 outcome,
-[verification](../../verification.md), [hardware bench](../../hardware_bench.md),
-[handoff](../../fieldcore_handoff.md) and [1.2.0 scope](../../releases/1.2.0.md).
-Recheck the FieldCore pin and calls and MachineCore's design references
-read-only. Record both revisions and the minimum installed API needed.
+Read [21's handoff](21_candidate.md), the [qualification contract](COMMON.md#gates-and-live-work),
+the [bench guide](../../hardware_bench.md), [prior results](README.md#status)
+and the [coverage inventory](../../ess_api_cli_coverage.md). Keep all
+physical exclusions and earlier failures. Verify software and firmware
+identity separately from actual fixture and drive identity.
 
 ### Primary evidence to recheck
 
@@ -28,49 +31,30 @@ the short release regression. B12 on IDF does not cover the Arduino matrix.
 
 ## Files and interfaces
 
-Use `scripts/verify.py`, `coverage_matrix.py`, `bench_records.py`,
-`bench_soak_wired.py`, `bench_stress.py`, `bench_scenarios.py`, their offline
-tests, `test/installed_consumer`, the shared application API and both ESP32-S3
-builds. Preserve host-only S2 checks and independent Lichuan evidence.
+Use only the command and frozen plan delivered by [20](20_hil_runner.md)
+and [21](21_candidate.md). The component commands below describe runner
+contracts, never authorization to invoke live tools separately. Produce
+compatible run folders, per-image coverage and a campaign summary.
 
-## Implement
+## Candidate verification
 
-1. Freeze the source, dependencies, firmware hashes, board configuration,
-   drive identity, case list, mix and duration. Identify missing cases and
-   historical-only cells. Keep a separate expected refusal for each disputed
-   operation. Use existing tooling, no second test firmware implementation.
-2. Confirm current host clients can consume results, including per-member
-   [settling checks](11_bus.md). Rerun the [discovery grading controls](10_transport.md#error-cases-and-negative-tests)
-   offline. Do not count an ambiguous identity as a confirmed fixture
-   member. Reserve run storage, relay budget, retained
-   IDs and trace headroom for restoration. Quantify observer drops and
-   resource limits.
-3. Use [17](../../archive/prompts/ess_driver/17_endurance_cleanup.md) to admit only proved mixes. Rerun
-   its success, abort and target-change regressions on the frozen host
-   before smoke. The [earlier corrections](../../reports/2026-12-27_offline_followup.md#multiple-drives)
-   cover K1 serial plans and K2 position profiles. Check the additional
-   paths separately. Missing cleanup excludes the affected case. A
-   reduced mix cannot pass the full workload. If a fix changes the
-   frozen inputs, restart qualification for the affected evidence.
-
-   - K1 requires all affected profiles, layouts and records restored
-     on the original members before switching. Recheck the return
-     gates in 16, confirmed stops and settling on every drive. Verify
-     actual member readiness after any stage that revokes it.
-   - For `simple_boot` and `mcu_reset`, restore and verify all changes
-     before reset. Run the three-drive interlock. Discard old bindings
-     and pin fresh checked sources before any post-reset change.
-     Require no unresolved change on exit. Check home, auxiliary, subdivision
-     and USB saturation separately from the comparison mixes. See the
-     [stress guide](../../bench_scenarios.md#stress-tool).
-4. Run the [offline workload checks](../../bench_scenarios.md#wired-soak-and-stress-results).
-   Verify a nonempty mix and finite positive duration before opening the
-   port. Record measured workload time with a monotonic clock. Keep
-   preflight, scheduled rests, interruptions and cleanup separate. Check
-   actual case counts by type and drive against the plan. Do not count
-   skipped cases, such as `simple_boot` without node 1, as completed.
+Require all four software stages Complete with independent reviews. Verify
+the source, tool, runner, plan, firmware and board configuration against
+the candidate. Recheck all G1/G2 limits before every affected action.
+Retain all G3 exclusions. If the single runner lacks a route or refuses
+a required case, report it and keep the case closed to execution.
+Never substitute a direct command.
 
 ## Bench procedure
+
+Partition the frozen plan by fixture, image and actual bounds. Within
+each fixture use one exclusive owner. Require the live-open record and
+all [common gates](COMMON.md#gates-and-live-work). Prove the route back
+and independent stop before any change, including between segments.
+Preserve first failures, stop on a USB stall or unexpected result,
+and verify final settings and cleanup before releasing a fixture.
+
+### ESS cases
 
 Start with baseline, three stop checks and quick regression. Review [15](../../archive/prompts/ess_driver/15_target_pair.md)
 against the [02 pair procedure](../../archive/prompts/ess_driver/02_stops.md#bench-procedure) and the
@@ -86,8 +70,38 @@ Do not substitute a five-word stage or claim atomicity.
 Exercise affected families including
 stops, partial failures and restoration through the normal API. Check the
 staged B08 where supported or name its exclusion. Run representative probe,
-read, finite move and stop paths on both frameworks. Before K1 and K2
-use `bench_soak_wired.py` with `--case-id smoke --cases 1`, one
+read, finite move and stop paths on both frameworks.
+
+Use the [case register](README.md#assignments) as specification inputs.
+Apply the original identifiers, exact role and image limits, expected
+refusals, observations and cleanup for every eligible case in 02–11 and
+13–18. Start with identity, non-changing and baseline controls, then
+stop and action evidence before bounded motion. Never assume a blocked
+case has become admissible. In particular retain H10 refusal, unresolved
+minimum rpm and activation of drive 4 word 30, the [three prior L1 trials](05_terminals.md#bench-procedure)
+before S4 mode 1, plan-only L9, absolute PT and PV5 refusals, T12 FAIL
+and the broadcast NO-GO. Require new per-member qualification after any
+revoking operation. Exclude cases without a safe return or stop route.
+Never replay the original failed S4 inverse. Keep [wired 19 G1–G4](11_bus.md#bench-procedure)
+separate from gate names. Their physical admission requires G2.
+
+### Velocity comparisons
+
+Use the [07](07_velocity.md) selector, signed-input and V1 restore controls.
+Require independent evidence for the original word on the selected drive.
+Use `velocity-jog-pv` J1/J2/J3n and PV1/PV4 as controls. Retain
+[PV3n](../../reports/2026-12-10_wired_bench_21_signed_records.md#phase-d-image-p)
+as a negative-speed edge control. Run PV6 alone.
+Compare a fresh control with a previous positive or negative limit stop,
+an idle limit press, both directions, JOG and speed input as admissible.
+Track the first attempted start per drive without automatic repetition.
+Use `input-start-single` A11e only with evidence that can distinguish the
+switch time, observed position and following error. Bound every run and
+check the stop and restored words.
+
+### Workloads
+
+Before K1 and K2 use `bench_soak_wired.py` with `--case-id smoke --cases 1`, one
 eligible case named with `--only`, a short explicit `--duration` in
 seconds and the case's own stop bounds. Supply the verified port, new
 run directory, firmware, commit, image level and cumulative relay totals.
@@ -117,37 +131,35 @@ For each segment verify image and baseline before and after. Log actual mix,
 skips, active time, end reason, duty, service gaps, errors, cumulative relay
 use and memory. Identify the final restored image.
 
+### Other profiles
+
+[LC57BK first contact](../lichuan_lc57bk_rs485/12a_first_contact.md),
+[LC57BK qualification](../lichuan_lc57bk_rs485/12_qualification_and_release.md)
+and [TL57 qualification](../lichuan_tl57_rs485/12_qualification_and_release.md)
+are distinct branches in this campaign. Require separate authorization
+and exact matching fixtures. Never use the ESS bench. Record NOT RUN
+where absent. Apply each execution contract and do not pool profiles.
+Treat each first-contact item as an evidence gate for the affected
+operation. Do not enable a disputed encoding or unsupported command
+during qualification, even after a favorable observation.
+
 ## Error cases and negative tests
 
-Keep a failed run and its diagnostic rerun separate. Include lost responses,
-stale state, stop priority, malformed input, trace pressure and inability to
-restore. Missing physical evidence cannot be replaced with native results.
-
-Simulate zero cases, case limits, low evidence headroom, relay exhaustion,
-interruption, a recovered USB stall, wrong mix or image and failed cleanup.
-Test a successful segment and a complete campaign separately. Zero cases
-cannot pass. A clean short run cannot earn full-duration credit.
-Require both integrity and session PASS from `bench_records.py check` for
-compatible records. Check that the runner propagates either failure even
-when the case loop returned 0. Check cleanup separately for stress logs.
-Neither exit status nor a requested duration proves workload completion.
+Keep the original failed run and diagnostic reruns separate. Check
+actual response loss, timing ambiguity, interrupted steps, stop outcomes,
+observer drops and cleanup. Fault injections stay offline. No retry
+after uncertain execution. A failed cleanup fails the session. Preserve
+the record and any missing evidence for the operator.
 
 ## Verify and exit
 
-**Checks.** Run full local verification, including package checks. For each
-new or changed installed procedure link a terminal success and a relevant failure
-in both staged-source and installed-package clients under C++11 and C++17.
-Check event status and retained outcome. Verify that the owner copies
-results before release. Apply exact-commit CI rules for major changes.
-Recheck affected cases after any fix on the resulting image.
-
-Rerun stage 01 strict validation of the map and companion against the
-expected keys for each final image. Reject missing companions, unknown
-keys, omitted variants, stale or conflicting exclusions and inherited
-hardware passes. Match each credited observation to the procedure,
-variant, case and step, evidence
-level, date, drive, firmware, image and record. Preserve earlier results,
-refusals and indeterminate outcomes separately.
+**Checks.** Require both record integrity and session PASS for compatible
+results. Check stress cleanup separately. Reject zero work, skipped
+or truncated mixes and missing samples. Compare measured time, case counts,
+member coverage and outcomes against the frozen plan. Repeat stage 01
+strict validation of expected keys, case map and companion per image.
+Match every observation to procedure, variant, case and step, evidence
+level, date, drive, firmware, image and record. Reject inherited credit.
 
 **Acceptance.** Reconcile each G0 delivery against the actual consuming
 image and retain the G3 exclusions. A software pass cannot close a

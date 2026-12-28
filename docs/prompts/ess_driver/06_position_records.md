@@ -2,6 +2,11 @@
 
 Apply [COMMON.md](COMMON.md). Prerequisites: [01](../../archive/prompts/ess_driver/01_coverage.md), [05](05_terminals.md), [13](../../archive/prompts/ess_driver/13_position_readiness.md), [14](../../archive/prompts/ess_driver/14_group_readiness.md), [16](../../archive/prompts/ess_driver/16_pt_restoration.md). Gate: **G2**.
 
+**Retained case specification.** Preserve this stage's [recorded outcome](README.md#status).
+Resolve remaining implementation and offline checks in [19](19_driver_closeout.md)
+and [20](20_hil_runner.md). Only [12](12_qualification.md) can select
+these physical cases. Do not dispatch this file or repeat a blocked run.
+
 ## Objective and boundaries
 
 Qualify the drive's stored position records (PT), selector timing and

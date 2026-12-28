@@ -1,5 +1,11 @@
 # MotorControl-RS findings and qualification backlog
 
+The [software queue](prompts/ess_driver/README.md#where-to-start) owns
+velocity and PV6 cleanup in 07, remaining driver and owner fixes in 19,
+campaign automation in 20 and verification in 21. Earlier assignments
+remain case references with dated results. Only the [final campaign](prompts/ess_driver/12_qualification.md)
+can run admitted physical cases, with separate evidence for each profile.
+
 **27 December 2026 · Drive 4 restored.** The [follow-up](reports/2026-12-27_offline_followup.md)
 records all seven software and test items and the three-drive regression.
 L1 still needs independent start-speed evidence.

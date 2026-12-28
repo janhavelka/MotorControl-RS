@@ -23,9 +23,10 @@ selected assignment in this [sequence](SEQUENCE.json). Use the filename
 and stable manifest ID. The runner displays a separate list position. Check the
 [status table](README.md#status) and read each prerequisite's dated
 report. Follow the [assignment links](README.md#assignments) to archived
-prerequisites, including blocked 04 for stage 12. Require a Complete or Blocked
-outcome and carry every exclusion forward. Skip dependent cases with
-missing evidence. Finish independent work within this assignment.
+prerequisites. A dated Complete or Blocked result supplies historical
+context. Carry all exclusions forward. For the new queue require Complete
+and reviewed software dependencies. Finish independent work within the
+assignment when external facts prevent a particular trial.
 
 AgentCore owns Git on `main`. Use read-only Git, inspect the actual diff
 and run the required checks yourself. Keep the row Partial during work.
@@ -36,8 +37,10 @@ later edits, evidence and bench state before continuing. A checkpoint
 cannot establish safe device state.
 
 Review in a fresh session against the original base. Verify the callers,
-failure cases and evidence, fix confirmed defects and repeat affected
-checks. Link the dated report from the row. End the review with one line.
+failure cases and evidence. At G0 fix confirmed defects and repeat
+affected checks. At 12 review the recorded run and its grading offline,
+retain failures and refer fixes to G0. Review never repeats live steps.
+Link the dated report from the row. End the review with one line.
 
 - `RESULT: INCOMPLETE: <reason>` keeps the row Partial for remaining
   local work or failed checks.
@@ -56,6 +59,19 @@ After a blocker the lead reconciles the local commit under the
 independent work. A blocked prerequisite earns no success credit.
 
 ### Offline implementation and later qualification
+
+The automatic queue is **07 → 19 → 20 → 21**. Keep the software work
+and review at G0, including every local fix, simulated negative case,
+runner adapter and grader needed by the retained procedures. Treat old
+implementation sections as requirements for that queue. Historical
+bench instructions never authorize hardware in an offline assignment.
+
+Select **12** separately after the candidate passes 21. It is the only
+physical assignment. Run and grade the frozen plan by fixture and image.
+Require separate authorization and matching equipment for each Lichuan
+profile. The existing ESS authorization does not cover either profile.
+If a prerequisite, runner path or diagnostic is missing, keep the case
+closed and send the gap back to G0.
 
 Stages 13–18 completed at G0. Recheck their software and negative
 tests on the consuming revision. During offline checks use labelled
@@ -148,7 +164,8 @@ Keep these local records out of Git and preserve them across build cleanup.
    selection, resetting or flashing. Test this offline first, including
    aborts, group members and any return moves the harness issues. A later
    snapshot of a changed profile cannot replace the original. If the route
-   cannot do this, fix it or exclude the affected cases. For communication or
+   cannot do this, exclude the affected cases and return any defect
+   to G0. For communication or
    persistent changes prove the route back first, including the saved state.
 4. X0–X3 are shared in order across all three drives by `mosfet1`, `relay2`,
    `relay1`, `mosfet2`. Only drive 4 Y0 reaches `aux1`, inverted. Check
@@ -164,8 +181,10 @@ Keep these local records out of Git and preserve them across build cleanup.
    Reproduce deliberately only from verified state with bounded diagnostics
    that distinguish causes. At most three explicit recovery attempts per
    scenario. The same error twice ends it. Keep unresolved failures and the
-   missing measurement visible. For confirmed defects add a regression,
-   correct the cause, rerun the original case and a short baseline.
+   missing measurement visible. For confirmed defects return to G0, add
+   a regression, correct the cause and repeat the candidate checks. Only
+   after a new freeze and admission rerun the original case and a short
+   baseline in 12, retaining all prior failures.
 6. End with outputs off, verified stopped and alarm-free drives, original
    enable state, addresses, serial settings and checked per-field restoration.
    Record RAM and saved differences, unknowns, reasons and required owner
@@ -173,11 +192,13 @@ Keep these local records out of Git and preserve them across build cleanup.
 
 ## Commands and delivery
 
-Use `python scripts/bench_scenarios.py --list` and the relevant runner's
-`--help`. Use `--plan-only` where supported. Follow the [scenario guide](../../bench_scenarios.md)
-for image level, drive, arguments and headroom. New case names in these
-assignments are proposals until found in the runner. Dedicated runners
-may go live immediately. Copy retained results before releasing their IDs.
+Run `python scripts/hil.py --plan` offline to review pending stages,
+registered components and fixture branches. Verify the inventory with
+`python scripts/hil.py --check`. Stage 20 must complete and rehearse
+the execution path. Use only its reviewed entry point for 12. Follow
+the [scenario guide](../../bench_scenarios.md) for image level, drive,
+arguments and headroom. Dedicated tools may go live immediately.
+Copy retained results before releasing their IDs.
 Keep one unique `build/bench/YYYY-MM-DD_wbNN_slug` folder per run, with
 original wired IDs, JSONL, image, baseline, traces and results. Run
 `python scripts/bench_records.py check FOLDER` for compatible records.

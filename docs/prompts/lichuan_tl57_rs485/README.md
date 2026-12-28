@@ -6,6 +6,10 @@ verified commits and CI runs. The [stage 12 software review](../../reports/2026-
 counts 37 implemented, 6 unresolved and 7 unsupported operations. No TL57
 fixture has been identified. Hardware testing has not started.
 
+Use 12 items 3–6 as case specifications for the [RS campaign](../ess_driver/12_qualification.md#other-profiles).
+Finish software changes, automation and verification in [19–21](../ess_driver/README.md#where-to-start).
+The TL57 branch requires its own fixture, approval and evidence.
+
 The TL57-R profile covers TLO57R-36V-1/-2/-3 and TLC57R-36V-1/-2/-3 from
 the requested [listing](https://www.aliexpress.com/item/1005008320426474.html).
 The screenshot selects RS485 and 1 Nm. Loop type, nameplate and firmware
