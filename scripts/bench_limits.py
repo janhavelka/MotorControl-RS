@@ -23,6 +23,7 @@ Soft-limit cases use the production enable route. S5 remains excluded.
 import random
 import time
 
+import bench_group
 import bench_position as readiness
 import bench_probe as probe
 import bench_records as records
@@ -114,6 +115,8 @@ class Live(stop.Live):
         self.address = getattr(args, "address", None) or OWNER
         self.samples, self.views, self.events, self.trials = [], [], [], []
         self.snapshots = {}
+        self.detail = {}
+        self.prior_l1 = None
         self.record = {"running_members": [], "max_age_ms": records.MAX_AGE_MS, "read_last": self.address,
                        "limit_stimulus": True}
         self.rng = random.Random(11)
@@ -356,7 +359,7 @@ def group_trial(live, limit, steps, hold_ms, delay_s):
     moving_members = [a for a in members if any(s["address"] == a and stop.moving(s) for s in live.samples[-6:])]
     if moving_members:
         trial["continued_motion"] = moving_members
-        trial["safety"] = live.call("group-stop", host_args=("fast",)).get("outcome")
+        trial["safety"] = bench_group.fast_stop(live)
     trial["terminal"] = t = live.console.wait(handle, release=True)
     trial["samples"] = live.samples[first:]
     trial["members"] = [{k: m.get(k) for k in ("address", "operation_id", "start", "state", "outcome", "status", "detail",
@@ -562,9 +565,21 @@ def check_trial(trial):
             raise probe.BenchError(reason)
 
 
+def needs_l1(address, cases, over_limit):
+    return address == OWNER and any(
+        (CASES[c]["over_limit"] if over_limit is None else over_limit) == 1
+        for c in cases if CASES[c]["kind"] not in ("soft", "stationary", "group"))
+
+
 def run_cases(live, args, cases):
     if live.address != OWNER and (not args.polls_only or set(cases) - set(OTHER_DRIVE_CASES)):
         raise probe.BenchError("drive %d runs %s with polls only" % (live.address, ", ".join(OTHER_DRIVE_CASES)))
+    if "L9" in cases:
+        raise probe.BenchError("L9 is plan-only")
+    if needs_l1(live.address, cases, args.over_limit) and (cases != ["S4"] or not live.prior_l1):
+        raise probe.BenchError("mode 1 requires a separate qualifying drive 4 L1 run")
+    if live.address == OWNER and "L1" in cases and (cases != ["L1"] or not live.snapshots.get("position_relation")):
+        raise probe.BenchError("drive 4 L1 requires independent evidence before setup")
     detail = {"cases": {}, "polls_only": args.polls_only, "address": live.address}
     live.partial = detail["cases"]  # Kept by the runner when a case stops early.
     if not args.polls_only:
@@ -609,13 +624,6 @@ def run_cases(live, args, cases):
                         trial = velocity_trial(live, limit, amount, case["hold_ms"])
                     elif case["kind"] == "held":
                         trial = held_trial(live, limit, case["hold_ms"])
-                    elif case["kind"] == "group":
-                        live.checked("group-set", host_args=tuple(str(a) for a in records.FIXTURE["input_drives"]),
-                                     timeout_s=max(live.timeout, 10))
-                        try:
-                            trial = group_trial(live, limit, amount, case["hold_ms"], case["delay_s"])
-                        finally:
-                            live.call("group-clear")
                     else:
                         trial = stationary_trial(live, limit, case["hold_ms"])
                     out["trials"].append(dict(trial, index=index + 1))
@@ -809,6 +817,95 @@ def y0_observed(trial):
     if not before or any(type(s.get("outputs")) is not int for s in samples):
         return False
     return bool(before[-1]["outputs"] & 1 and not samples[-1]["outputs"] & 1)
+
+
+def qualifying_l1(detail, relation, original):
+    """Regrade three distinct trials from samples. A pilot verdict covers only its own trial."""
+    out = detail["cases"]["L1"]
+    trials = out["trials"]
+    pins = detail["snapshots"]
+    proof = pins["position_relation"]
+    receipt = proof["receipt"]
+    if (detail["cases_requested"] != ["L1"] or detail["address"] != OWNER or detail["polls_only"] is not False
+            or detail.get("error") or out.get("error") or out["over_limit"] != 0 or detail["lost_edge_windows"] != []
+            or len(trials) != 3 or len(proof["checks"]) != 3 or len(detail["interlock"]) != 3
+            or proof["evidence"] != relation or receipt["ok"] is not True or receipt["bus_traffic"] is not False
+            or any(receipt[k] != relation[k] for k in ("address", "raw_word", "minimum_rpm"))
+            or pins["action_profile"]["original"] != original or pins["action_readback"]["current"] != original):
+        return False
+    binding = ("address", "binding_generation", "serial_generation")
+    if any(pins[name][k] != receipt[k] for name in ("action_profile", "action_readback") for k in binding):
+        return False
+    previous_end = previous_id = 0
+    for index, (t, check, interlock) in enumerate(zip(trials, proof["checks"], detail["interlock"]), 1):
+        terminal = t["terminal"]
+        trigger = terminal["trigger_evidence"]
+        on, off, start = t["on_us"], t["off_us"], t["start_us"]
+        relay = interlock["on"]["outputs"]["relay2"]
+        end = t["samples"][-1]["windows"]["motion"][1]
+        stopped = t["reconcile"][str(OWNER)]
+        if (t["index"] != index or t["address"] != OWNER or t["over_limit"] != 0
+                or t["limit"] != "positive" or t["function"] != 2 or t["input_bit"] != 2
+                or t["steps"] != MOVE_STEPS or t["toward"] is not True or t["stimulus"] is not True
+                or t["hold_ms"] != 3000 or not previous_end < start < on < off < end or off - on < 3000000
+                or not previous_id < t["operation_id"] or terminal["generation"] != receipt["binding_generation"]
+                or any(check[k] != receipt[k] for k in (*binding, "configuration_generation"))
+                or check["current"][0] != original[0] or not previous_end < check["now_us"] <= start
+                or receipt["qualified_us"] > start or trigger["latest_us"] != start
+                or trigger["execution_unknown"] is not False or trigger["response_confirmed"] is not True
+                or interlock["decision"] != "admit" or interlock["output"] != "relay2"
+                or interlock["named"]["operation_id"] != t["operation_id"] or relay["on_us"] != on
+                or relay["active"] is not True or relay["hold_ms"] != 3000
+                or stopped["stop"] != "observed" or stopped["stopped"] is not True
+                or not stationary(t["recovery"]["final"], OWNER, t["before_reconcile"]["position"])):
+            return False
+        replay = dict(t, edges=detail["edges"], phases=phase_flags(t["samples"], on, off))
+        replay["analysis"] = stop.classify(replay)
+        if move_verdict([replay])[0] != "PASS" or not y0_observed(t) or not y0_observed(replay):
+            return False
+        previous_end, previous_id = end, t["operation_id"]
+    return True
+
+
+def prior_l1(args, baseline):
+    """Read the separate, completed mode 0 run before planning or setting up S4 mode 1."""
+    folder = args.l1_run
+    if args.cases != ["S4"] or not folder:
+        raise probe.BenchError("mode 1 requires S4 alone and a prior drive 4 L1 mode 0 run")
+    try:
+        if records.check_exit(records.check_run(folder)):
+            raise probe.BenchError("mode 1 requires L1 integrity, both verdicts and verified cleanup")
+        scenario, result, summary, detail = (records._load_json(folder / name) for name in
+                                             ("scenario.json", "result.json", "summary.json", "limits.json"))
+        digest = records.sha256_file(args.firmware)
+        case, = scenario["cases"]
+        bounds = scenario["bounds"]
+        fields = result["restoration"]["fields"]
+        expected = {"io.y0", *PROFILE_KEYS}
+        reads = baseline["drives"][str(OWNER)]["reads"]
+        original = reads["motion-profile"]["raw"]
+        relation = scenario["facts"][str(OWNER)]["position_relation"]
+        if (scenario["prompt"] != "11" or scenario["run"] != folder.name or scenario["image"]["sha256"].upper() != digest
+                or summary["scenario"] != "limits" or summary["inputs"]["run"] != folder.name
+                or summary["ok"] is not True or summary["workload_verified"] is not True
+                or summary["firmware_artifact"]["sha256"].upper() != digest or summary["evidence"]["exhausted"] is not False
+                or case["id"] != "L1" or case["required"] is not True or case["required_levels"] != CASES["L1"]["levels"]
+                or "limits.json" not in result["cases"][0]["evidence"] or result["deviations"] or scenario["left_changed"]
+                or bounds["cases"] != ["L1"] or bounds["address"] != OWNER or bounds["over_limit"] != 0
+                or bounds["speed_rpm"] != 60 or bounds["subdivision"] != 1000
+                or scenario["drives"] != [dict(address=a, required_enabled=True) for a in records.FIXTURE["input_drives"]]
+                or any(len(rows) != len(expected) or {r["key"] for r in rows} != expected
+                       or any(r["drive"] != OWNER for r in rows) for rows in (fields, scenario["write_list"]))
+                or any(f["restored"] is not True or f["uncertain"] is not False or
+                       f["ending"] != records.baseline_field(baseline, OWNER, f["key"])["value"] for f in fields)
+                or not readiness.matches(relation, OWNER, original[0], reads["config"]["raw"], reads["io"]["raw"][1:5])
+                or relation["minimum_rpm"] > 60 or not qualifying_l1(detail, relation, original)):
+            raise probe.BenchError("mode 1 requires three verified L1 mode 0 trials on this image and layout")
+        return dict(run=folder.name, commit=scenario["commit"], image=digest,
+                    limits_sha256=records.sha256_file(folder / "limits.json"),
+                    result_sha256=records.sha256_file(folder / "result.json"))
+    except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError) as error:
+        raise probe.BenchError("mode 1 invalid L1 evidence: %s" % error) from error
 
 
 def case_verdicts(run, cid, detail, error):
@@ -1219,6 +1316,8 @@ def run_soft(live, cases):
 
 def run_soft_velocity(live, over_limit):
     """S4 at one 0x0017 value: bind, +60 rpm 1000 ms, exit and disable; bind, -60 rpm, exit and disable."""
+    if live.address == OWNER and over_limit and not live.prior_l1:
+        raise probe.BenchError("S4 mode 1 requires a separate qualifying drive 4 L1 run")
     out = live.partial_velocity = {"over_limit": over_limit, "runs": []}
     out["setup"] = soft_setup(live)
     if over_limit != live.checked("read-config", address=live.address)["config"]["raw"]["over_limit_stop"]:

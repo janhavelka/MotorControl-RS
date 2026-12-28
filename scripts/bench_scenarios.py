@@ -180,6 +180,8 @@ def arguments(argv=None):
     parser.add_argument('--budget-decision-ms', type=float, help='switch: D, worst decision-to-GPIO time (ms)')
     parser.add_argument('--over-limit', type=int, choices=(0, 1), help='limits: 0x0017 for L1-L4, L5a, L6, L7 and S4 '
                         '(default per case: L4 1, others 0)')
+    parser.add_argument('--l1-run', type=Path, metavar='FOLDER',
+                        help='drive 4 S4 mode 1 only: completed, restored L1 mode 0 run on this image')
     parser.add_argument('--polls-only', action='store_true',
                         help='limits: no Y0 write (drive-reported polls only; the V-01 run before any I/O write)')
     parser.add_argument('--leave-profile', action='store_true',
@@ -300,7 +302,7 @@ def arguments(argv=None):
                           (args.methods, ('switch',)), (args.branches, ('switch',)), (args.search, ('switch',)),
                           (args.return_speed, ('switch',)), (args.auxiliary, ('switch',)), (args.choices, ('switch',)),
                           (args.budget_gap_ms, ('switch',)), (args.budget_decision_ms, ('switch',)),
-                          (args.over_limit, ('limits',)), (args.polls_only or None, ('limits',)),
+                          (args.over_limit, ('limits',)), (args.polls_only or None, ('limits',)), (args.l1_run, ('limits',)),
                           (args.compare_relay or None, ('input-timing',)),
                           (None if args.traffic == 'raw' else args.traffic, ('input-timing',)),
                           (args.reason, ('baseline-capture',)), (args.prompt, ('baseline-capture',)),
@@ -627,6 +629,8 @@ def _folder_arguments(parser, args):
             parser.error('limit trials require profile restoration')
         if 'L9' in args.cases and not args.plan_only:
             parser.error('L9 is plan-only until each group profile can be pinned and restored before reselecting')
+        if args.l1_run and (args.address != bench_lim.OWNER or args.cases != ['S4'] or args.over_limit != 1):
+            parser.error('--l1-run is only for drive 4 S4 alone in mode 1')
         if args.address != records.FIXTURE['y0_owner'] and not (
                 args.address in records.FIXTURE['input_drives'] and args.polls_only and
                 set(args.cases or ()) <= set(bench_lim.OTHER_DRIVE_CASES)):
@@ -3083,12 +3087,12 @@ def _limits_plan(args, baseline, facts):
     plan = records.restoration_plan(baseline, write_list, args.image_level, facts,
                                     context={'snapshots': snapshots} if snapshots else None)
     _guard_limit_pairs(plan)
-    if args.address == records.FIXTURE['y0_owner'] and any(
-            (args.over_limit if args.over_limit is not None else bench_lim.CASES[cid]['over_limit']) == 1
-            for cid in args.cases if bench_lim.CASES[cid]['kind'] not in ('soft', 'stationary', 'group')):
-        plan['admissible'] = False
-        plan['refused'].append(dict(drive=args.address, key='mode_1',
-                                    reason='mode 1 deferred until a separate drive 4 L1 mode 0 run qualifies'))
+    if bench_lim.needs_l1(args.address, args.cases, args.over_limit):
+        try:
+            plan['prior_l1'] = bench_lim.prior_l1(args, baseline)
+        except probe.BenchError as error:
+            plan['admissible'] = False
+            plan['refused'].append(dict(drive=args.address, key='mode_1', reason=str(error)))
     position_command = _position_plan(args, baseline, facts, plan)
     cases = []
     for cid in args.cases:
@@ -3099,6 +3103,8 @@ def _limits_plan(args, baseline, facts):
         levels = bench_lim.case_levels(case, args.polls_only)
         cases.append(_case(cid, assertion + (' (polls only)' if args.polls_only else ''), levels))
     commands = ['check wiring, identity, baseline I/O, config and enabled standstill on 1, 2, 4']
+    if 'prior_l1' in plan:
+        commands.insert(0, 'verify prior L1 mode 0 and restoration in ' + plan['prior_l1']['run'])
     if any(records.stage_step(step) for step in plan['steps']):
         commands.append('pin original profile against restore words and check relation requirement' if 'L9' not in args.cases else
                         'L9 plan only, per-member profile restoration unavailable')
@@ -3158,6 +3164,18 @@ def _limits_plan(args, baseline, facts):
 def _limits(console, args, record, run, baseline):
     timeout = args.timeout
     scenario = run.scenario
+    plan = scenario['restoration_plan']
+    prior = None
+    if 'L9' in args.cases:
+        raise probe.BenchError('L9 is plan-only')
+    if bench_lim.needs_l1(args.address, args.cases, args.over_limit):
+        prior = bench_lim.prior_l1(args, baseline)
+        if prior != plan.get('prior_l1'):
+            raise probe.BenchError('mode 1 prerequisite changed since planning')
+    bounds = scenario['bounds']
+    if (args.address != bounds['address'] or args.cases != bounds['cases'] or args.over_limit != bounds['over_limit']
+            or args.polls_only == any(w['key'] == 'io.y0' for w in scenario['write_list'])):
+        raise probe.BenchError('limits setup differs from plan')
     _preflight(console, run, timeout)
     declarations = records.check_declarations(console, timeout_s=timeout)
     before = {a: records.read_drive(console, a, ('io', 'state', 'config'), select=False, timeout_s=timeout)
@@ -3167,7 +3185,6 @@ def _limits(console, args, record, run, baseline):
                                                    'drives': {str(a): {k: {x: e.get(x) for x in ('command', 'operation_id', 'raw', 'error')}
                                                                        for k, e in r.items()} for a, r in before.items()},
                                                    'diff': diff})
-    plan = scenario['restoration_plan']
     if not plan['admissible'] or any(w['refusal'] for w in scenario['case_writes']):
         reasons = [r['reason'] for r in plan['refused']] + [w['refusal']['reason'] for w in scenario['case_writes'] if w['refusal']]
         for case in scenario['cases']:
@@ -3177,6 +3194,7 @@ def _limits(console, args, record, run, baseline):
     if declarations['verdict'] != 'PASS' or any(d['status'] != 'equal' for d in diff):
         raise probe.BenchError('I/O words differ from the baseline or declarations disagree; no write')
     live = bench_lim.Live(console, run, baseline, args, scenario['facts'], timeout, args.cases[0])
+    live.prior_l1 = prior
     motion.check_fixture_identities(console, timeout)
     for address in records.FIXTURE['input_drives']:
         state = records.enabled_idle(live, address)
@@ -3185,7 +3203,7 @@ def _limits(console, args, record, run, baseline):
         raw = checked(console, 'read-config', address=address, timeout_s=timeout)['config']['raw']
         if raw['over_limit_stop'] != 0 or raw['soft_limit_enable'] != 0:
             raise probe.BenchError('nonbaseline stopping mode or enabled soft limits before setup')
-    if 'L9' not in args.cases and any(records.stage_step(step) for step in plan['steps']):
+    if any(records.stage_step(step) for step in plan['steps']):
         _pin_action_profile(live, plan, args.address)
     if any(step.get('snapshot') == 'home' for step in plan['steps']):
         # The auxiliary read also fills the home ring. Pin its first slot here.
@@ -3907,6 +3925,8 @@ FOLDER_RUNNERS = {'input-start': _input_start, 'input-start-single': _input_star
 
 def run_folder(args, *, port_opener=None, check_board=None):
     """Plan, record, run and check one wired-bench scenario in its own run folder."""
+    if args.scenario == 'limits' and 'L9' in args.cases and not args.plan_only:
+        raise probe.BenchError('L9 is plan-only')
     folder = records.RunFolder.from_path(args.run_dir) if args.run_dir else None
     baseline = records.load_baseline(args.baseline)
     image = records.image_record(args.firmware)

@@ -2243,7 +2243,7 @@ class PositionBench(fakes.FakeBench):
                        start_speed_relation_valid=bool(self.qualified), relation_qualified_us=self.qualified)
         if name == 'wiring':
             row.update(generation=self.binding, configuration_generation=self.configuration)
-        if name in ('read-config', 'read-state', 'read-identity', 'io'):
+        if name in ('read-config', 'read-state', 'read-identity', 'io', 'home-read', 'velocity-read'):
             row.update(address=address, target=address, generation=self.binding,
                        host_serial=dict(known=True, generation=self.serial), serviced_us=self.now_us)
             if name == 'read-config':
@@ -2557,6 +2557,60 @@ class PositionEvidenceTest(unittest.TestCase):
         args = self.args(case='S4', extra_args=('--over-limit', '0'))
         self.assertTrue(scenarios.folder_plan(args, fakes.BASELINE)['restoration_plan']['admissible'])
 
+    def test_limit_setup_cannot_use_a_stale_mode_zero_plan(self):
+        args = self.args(case='S4', extra_args=('--over-limit', '0'))
+        run = scenarios._Run(scenarios.folder_plan(args, fakes.BASELINE), Mock())
+        args.over_limit = 1
+        console = PositionBench()
+        with patch.object(scenarios, '_preflight'), patch.object(limits, 'soft_snapshots') as pin, \
+                self.assertRaisesRegex(probe.BenchError, 'mode 1'):
+            scenarios._limits(console, args, {}, run, fakes.BASELINE)
+        pin.assert_not_called()
+        self.assertFalse(console.calls)
+
+    def test_limit_restore_needs_the_first_reads_and_the_same_selection(self):
+        for fault in ('home', 'velocity', 'binding', 'serial', 'selected', 'profile'):
+            args = self.args(POSITION_RELATION) if fault == 'profile' else self.args(case='S4')
+            run = scenarios._Run(scenarios.folder_plan(args, fakes.BASELINE), Mock())
+            run.original = 1
+            console = PositionBench()
+            live = limits.Live(console, run, fakes.BASELINE, args, run.scenario['facts'], 1, args.cases[0])
+            plan = run.scenario['restoration_plan']
+            if fault == 'profile':
+                scenarios._pin_action_profile(live, plan)
+            else:
+                limits.soft_snapshots(live)
+            if fault in ('home', 'velocity'):
+                del live.snapshots[fault]
+            elif fault in ('binding', 'profile'):
+                console.binding += 1
+            elif fault == 'selected':
+                console.selected = 2
+            else:
+                console.serial += 1
+            with self.subTest(fault=fault), patch.object(scenarios.records, 'restore', return_value=[]) as restore:
+                with self.assertRaisesRegex(probe.BenchError, 'binding|source'):
+                    scenarios._stop_restore(console, live, run, plan, 1)
+                self.assertTrue(run.hold_selection)
+                scenarios._finish(console, run, 1)
+                restore.assert_not_called()
+                self.assertFalse(any(n == 'useaddr' for n, _ in console.calls))
+                self.assertEqual([kw['address'] for n, kw in console.calls if n == 'stop'], [1, 2, 4])
+
+    def test_s4_wrong_first_read_prevents_setup(self):
+        args = self.args(case='S4', extra_args=('--polls-only',))
+        for name in ('velocity-read', 'home-read'):
+            for change in (dict(address=2), dict(operation_id=0), dict(generation=10), dict(host_serial={})):
+                console = PositionBench()
+                console.faults[name] = change
+                run = scenarios._Run(scenarios.folder_plan(args, fakes.BASELINE), Mock())
+                with self.subTest(name=name, change=change), patch.object(scenarios, '_preflight'), \
+                        patch.object(limits, 'run_cases') as setup, patch.object(scenarios, '_stop_restore') as restore:
+                    with self.assertRaisesRegex(probe.BenchError, 'binding|source'):
+                        scenarios._limits(console, args, {}, run, fakes.BASELINE)
+                    setup.assert_not_called()
+                    restore.assert_not_called()
+
     def test_identity_and_configuration_drift_refuse_before_layout(self):
         for stop in (False, True):
             relation = dict(POSITION_RELATION, input_functions=[1, 2, 3, 5]) if stop else POSITION_RELATION
@@ -2869,6 +2923,63 @@ class LimitsOtherDrivesTest(unittest.TestCase):
         self.assertIn('4000 ms', commands('L5a'))
         self.assertIn('bench on', commands('L1'))
 
+    def test_mode_one_never_runs_s4_before_l1_or_from_an_unchecked_plan(self):
+        for cases in (['L1', 'S4'], ['S4', 'L1'], ['S4'], ['L4']):
+            live = self.live(4, polls_only=False)
+            live.args.over_limit = None if cases == ['L4'] else 1
+            with self.subTest(cases=cases), patch.object(limits.stop, 'write_setting') as assign, \
+                    patch.object(limits.records, 'use_drive'), patch.object(limits, 'require_headroom'), \
+                    patch.object(limits.records, 'check_input_agreement', return_value={'verdict': 'PASS'}), \
+                    patch.object(limits, 'set_over_limit') as setting, patch.object(limits, 'run_soft_velocity') as run:
+                with self.assertRaisesRegex(probe.BenchError, 'mode 1'):
+                    limits.run_cases(live, live.args, cases)
+                assign.assert_not_called()
+                run.assert_not_called()
+                setting.assert_not_called()
+
+    def test_l9_moving_member_and_unknown_group_stop_hold_cleanup(self):
+        args = self.args('--address', '4', '--cases', 'L9')
+        for loss in (True, False):
+            run = scenarios._Run(scenarios.folder_plan(args, fakes.BASELINE), Mock())
+            run.original = 1
+            console = Mock(synchronized=True)
+            console.begin.return_value = Mock(accepted=True, address=4, operation_id=10)
+            console.wait.return_value = dict(members=[])
+            live = limits.Live(console, run, fakes.BASELINE, args, {}, 1, 'L9')
+
+            def command(name, **kwargs):
+                if name == 'group-read-state':
+                    return dict(ok=True)
+                if name == 'group-stop':
+                    if loss:
+                        raise probe.BenchError('lost group stop')
+                    return dict(ok=False, count=3, members=[
+                        dict(address=a, uncertain=a == 2, execution='unknown' if a == 2 else 'acknowledged',
+                             outcome='observed', completion='observed') for a in (1, 2, 4)])
+                if name == 'io':
+                    return dict(ok=True, observation=dict(raw=[]), operation_id=kwargs['address'])
+                raise AssertionError(name)
+
+            def moving(*_):
+                live.samples.extend(dict(address=a, speed=60 if a == 2 else 0, motion=4 if a == 2 else 0)
+                                    for a in (1, 2, 4))
+
+            console.command.side_effect = command
+            with self.subTest(loss=loss), patch.object(live, 'state', return_value=None), \
+                    patch.object(live, 'checked', side_effect=command), patch.object(limits, 'pulse', return_value=(1, 2)), \
+                    patch.object(limits, 'off_us', return_value=2), patch.object(limits.stop, 'observe', moving), \
+                    patch.object(limits.records, 'restore') as restore, \
+                    patch.object(limits.stop, 'reconcile', side_effect=probe.BenchError('repeat stop')) as reconcile:
+                with self.assertRaises(probe.BenchError):
+                    limits.group_trial(live, 'positive', 4000, 3000, 0)
+                self.assertTrue(live.stop_unconfirmed)
+                with self.assertRaisesRegex(probe.BenchError, 'unconfirmed stop'):
+                    scenarios._stop_restore(console, live, run, run.scenario['restoration_plan'], 1)
+                self.assertTrue(run.hold_selection)
+                reconcile.assert_not_called()
+                restore.assert_not_called()
+                self.assertEqual([c.args[0] for c in console.command.call_args_list], ['group-stop'])
+
     def test_soft_refusals_require_no_operation_and_live_traffic_counts(self):
         for cid, reason in [('S3', 'soft_limit_endpoint'), ('S6', 'soft_limit_state_unknown')]:
             def verdict(move, cleared=True):
@@ -3173,6 +3284,117 @@ class LimitsOtherDrivesTest(unittest.TestCase):
         run = Mock()
         limits.case_verdicts(run, 'L1', dict(detail, polls_only=False), None)
         self.assertEqual(run.verdict.call_args.args[1:3], ('controller-timestamped', 'indeterminate'))
+
+    def prior_l1(self, root):
+        """Synthetic, separate L1 folder. Use the real schema and both graders."""
+        baseline = fakes.BASELINE
+        args = self.args('--address', '4', '--cases', 'L1', '--over-limit', '0')
+        args.position_relation = POSITION_RELATION
+        plan = scenarios.folder_plan(args, baseline)
+        binding = dict(address=4, binding_generation=5, configuration_generation=6, serial_generation=1)
+        words = baseline['drives']['4']['reads']['motion-profile']['raw']
+        pin = dict(binding, original=words, current=words)
+        receipt = dict(binding, ok=True, bus_traffic=False, qualified_us=40, raw_word=words[0],
+                       minimum_rpm=POSITION_RELATION['minimum_rpm'])
+        proof = dict(evidence=POSITION_RELATION, receipt=receipt, checks=[])
+        out = dict(over_limit=0, trials=[])
+        detail = dict(cases_requested=['L1'], address=4, polls_only=False, cases=dict(L1=out),
+                      snapshots=dict(position_relation=proof, action_profile=pin, action_readback=pin),
+                      interlock=[], edges=[], lost_edge_windows=[])
+        for i in range(3):
+            trial = self.limit_trial()
+            offset = 6000000 * i
+            for sample in trial['samples']:
+                sample['outputs'] = int(sample['motion'] == 4)
+                sample['windows']['motion'] = [offset + us * 10000 for us in sample['windows']['motion']]
+            for k in ('start_us', 'on_us', 'off_us'):
+                trial[k] = offset + trial[k] * 10000
+            trial['off_us'] += 1000000
+            trial['samples'][-2]['windows']['motion'] = [offset + 5100000, offset + 5110000]
+            trial['samples'][-1]['windows']['motion'] = [offset + 5200000, offset + 5210000]
+            trial.update(index=i + 1, operation_id=123 + i, y0=2, over_limit=0, hold_ms=3000,
+                         reconcile={'4': dict(stop='observed', stopped=True)},
+                         recovery=dict(final=trial['before_reconcile']),
+                         edges=[dict(at_us=offset + 800000, active=False), dict(at_us=offset + 2090000, active=True)])
+            trial['terminal'].update(generation=5, operation_id=123 + i)
+            trial['terminal']['trigger_evidence'].update(response_confirmed=True, latest_us=trial['start_us'])
+            trial['phases'] = limits.phase_flags(trial['samples'], trial['on_us'], trial['off_us'])
+            trial['analysis'] = limits.stop.classify(trial)
+            proof['checks'].append(dict(binding, current=words, now_us=offset + 35))
+            detail['edges'].extend(trial['edges'])
+            relay = dict(on_us=trial['on_us'], active=True, hold_ms=3000)
+            detail['interlock'].append(dict(decision='admit', output='relay2', named=dict(operation_id=123 + i),
+                                            on=dict(outputs=dict(relay2=relay))))
+            out['trials'].append(trial)
+        run = scenarios._Run(plan, Mock())
+        limits.case_verdicts(run, 'L1', detail, None)
+        cases = [dict(plan['cases'][0], **run.cases['L1'])]
+        for key in ('io.y0', *limits.PROFILE_KEYS):
+            word = scenarios.records.baseline_field(baseline, 4, key)['value']
+            run.field(dict(key=key, drive=4), baseline=word, ending=word, restored=True)
+        drives = [dict(d, enabled=True, stopped=True, alarm=False) for d in plan['drives']]
+        ending = dict(drives={str(d['address']): dict(state=dict(ok=True, enabled=True, running=False, raw_speed=0,
+                                                                 raw_alarm=0, alarm_flag=False)) for d in drives})
+        folder = fakes.run_folder(root, '2026-12-28_wb11_simulated', scenario=plan, cases=cases, ending=ending,
+                                  restoration=dict(fields=list(run.fields.values()), drives=drives))
+        folder.write_json('limits.json', detail)
+        summary = dict(scenario='limits', ok=True, workload_verified=True, inputs=dict(run=folder.name),
+                       firmware_artifact=scenarios.records.image_record(root / 'image.bin'), evidence=dict(exhausted=False))
+        (folder / 'summary.json').write_text(json.dumps(summary), encoding='utf-8')
+        return folder, detail
+
+    def test_s4_mode_one_checks_the_prior_folder_and_each_distinct_trial(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            folder, detail = self.prior_l1(root)
+            args = self.args('--address', '4', '--cases', 'S4', '--over-limit', '1', '--polls-only',
+                             '--l1-run', str(folder.path))
+            args.firmware = root / 'image.bin'
+            plan = scenarios.folder_plan(args, fakes.BASELINE)
+            self.assertTrue(plan['restoration_plan']['admissible'], plan['restoration_plan']['refused'])
+            self.assertEqual(plan['restoration_plan']['prior_l1']['run'], folder.name)
+            with patch.object(scenarios, '_preflight', side_effect=probe.BenchError('reached preflight')), \
+                    self.assertRaisesRegex(probe.BenchError, 'reached preflight'):
+                scenarios._limits(Mock(), args, {}, scenarios._Run(plan, Mock()), fakes.BASELINE)
+            for failure in ('pilot', 'duplicate', 'wrong mode', 'not stopped', 'Y0', 'edge', 'window', 'binding',
+                            'failed restore', 'drift', 'missing receipt', 'wrong image'):
+                bad = copy.deepcopy(detail)
+                trials = bad['cases']['L1']['trials']
+                if failure == 'pilot':
+                    del trials[1:]
+                elif failure == 'duplicate':
+                    trials[2] = dict(trials[1], index=3)
+                elif failure == 'wrong mode':
+                    trials[1]['over_limit'] = 1
+                elif failure == 'not stopped':
+                    trials[1]['reconcile']['4']['stopped'] = False
+                elif failure == 'Y0':
+                    trials[1]['samples'][0]['outputs'] = 0
+                elif failure == 'edge':
+                    bad['edges'].pop()
+                elif failure == 'window':
+                    bad['lost_edge_windows'].append(1)
+                elif failure == 'binding':
+                    bad['snapshots']['position_relation']['checks'][1]['binding_generation'] += 1
+                elif failure == 'failed restore':
+                    bad['snapshots']['action_readback']['current'] = [30, 100, 100, 60, 0, 4000]
+                elif failure == 'drift':
+                    trials[2]['samples'][-1]['inputs'] = 2
+                elif failure == 'missing receipt':
+                    del bad['snapshots']['position_relation']['receipt']
+                else:
+                    args.firmware = ROOT / 'README.md'
+                (folder / 'limits.json').write_text(json.dumps(bad), encoding='utf-8')
+                with self.subTest(failure=failure), patch.object(scenarios, '_preflight') as preflight:
+                    self.assertFalse(scenarios.folder_plan(args, fakes.BASELINE)['restoration_plan']['admissible'])
+                    with self.assertRaisesRegex(probe.BenchError, 'mode 1'):
+                        scenarios._limits(Mock(), args, {}, scenarios._Run(plan, Mock()), fakes.BASELINE)
+                    preflight.assert_not_called()
+            args.firmware = root / 'image.bin'
+            result = scenarios.records._load_json(folder / 'result.json')
+            result['restoration']['fields'][0]['uncertain'] = True
+            (folder / 'result.json').write_text(json.dumps(result), encoding='utf-8')
+            self.assertFalse(scenarios.folder_plan(args, fakes.BASELINE)['restoration_plan']['admissible'])
 
     def test_l1_controller_evidence_needs_both_aux_edges_and_serial_y0(self):
         trial = self.limit_trial()
