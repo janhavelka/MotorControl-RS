@@ -345,8 +345,9 @@ PIN levels; each member needs its own `driver read ADDRESS` and
 `segment speed N read ADDRESS` (the member's latest PV record read; a later
 PV read of another record refuses `record_stale`, a PT read does not, since
 each member keeps its latest PT and latest PV read apart) and runs its own
-stored speed. The member rules are the group PT arm's (wired bench 14 F5, case PV6;
-not yet run on the bench). With `0x0051` = 0 the run lasts the trigger
+stored speed. Sixteen records can store signed speeds within ±3000 rpm.
+An arm needs a reachable record in its layout and a nonzero speed within
+the 60 rpm input limit. With `0x0051` = 0 the run lasts the trigger
 width; with `0x0051` = 1 it lasts until a stop, so an edge-mode arm is admitted
 only in `pv2-deadman` (`pv_edge_needs_deadman` otherwise). `pv-pt-mix` needs
 `0x0051` = 1 (p29; `pv_pt_mix_needs_edge_mode`) and has no dead-man, so it is
@@ -361,7 +362,10 @@ that went on until the prepared stop (1.16 s and 4.17 s, PV3), and in the
 `pv2-deadman` layout the dead-man lapse at 0.5 s ended a run of record 2 at
 30 rpm 0.92 s after the ON, before the prepared stop at 2.08 s (R6). Not run:
 a PIN change during a held run (PV2), the p29 mixed PV/PT method (PV5) and a
-shared three-drive run (PV6). Negative PV words (PV4) passed in wired bench 21.
+shared three-drive run (PV6) in wired bench 14. Negative PV words (PV4)
+passed in wired bench 21. Later PV6 runs include first-start failures and
+passing repeats. Stage 07 verifies per-drive cleanup offline and retains
+the first-start failures for qualification. See the [velocity closeout](reports/2026-12-28_ess_07.md).
 
 The current [bench evidence](archive/reports/ess_release_16_2026-10-04.json) reads
 position, speed and shared starting-speed records 1 and 16, preserving raw

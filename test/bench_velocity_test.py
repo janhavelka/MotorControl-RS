@@ -2,11 +2,14 @@
 creep detector, the dead-man lapse hook, the PV selection row and verdicts (no port)."""
 import sys
 import unittest
+from contextlib import ExitStack, redirect_stdout
+from io import StringIO
 from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import bench_records as records  # noqa: E402
+import bench_scenarios as scenarios  # noqa: E402
 import bench_velocity as vel  # noqa: E402
 from bench_records_test import BASELINE, START_RELATION, SpeedBench  # noqa: E402
 
@@ -53,10 +56,14 @@ class StartSpeedTest(unittest.TestCase):
         if fail == "ramp":
             words[0][1] += 1
         setting = lambda _, speed, a, d: {"ok": fail != "setter", "readback": [speed, a, d]}
-        terminal = {"ok": True, "uncertain": fail == "terminal"}
+        def velocity(_, rpm, duration):
+            ramp = words_for_run.pop(0)
+            return {"samples": [], "terminal": {"ok": True, "uncertain": fail == "terminal", "stop_completion": "observed",
+                     "staging_words": [rpm & 0xFFFF, ramp, 99 if fail == "effective" else ramp]}}
+
+        words_for_run = [entry[1] for entry in words]
         with mock.patch.object(vel, "jog_set", side_effect=setting), mock.patch.object(vel, "qualify_velocity", side_effect=words), \
-                mock.patch.object(vel, "velocity_run", return_value={"samples": [], "terminal": terminal},
-                                  side_effect=records.BenchError("abort") if abort else None), \
+                mock.patch.object(vel, "velocity_run", side_effect=records.BenchError("abort") if abort else velocity), \
                 mock.patch.object(vel, "settle"), mock.patch.object(vel, "run_slope"):
             return vel.case_v1(self.live)
 
@@ -139,7 +146,7 @@ class StartSpeedTest(unittest.TestCase):
         self.assertEqual([name for name, _ in self.bench.calls], ["stop"])
 
     def test_refused_setter_stale_ramp_or_uncertain_terminal_ends_trials(self):
-        for fail in ("setter", "ramp", "terminal"):
+        for fail in ("setter", "ramp", "terminal", "effective"):
             with self.subTest(fail=fail):
                 self.bench = SpeedBench()
                 self.live = vel.Live(self.bench, mock.Mock(), BASELINE, self.live.args, 5)
@@ -244,7 +251,8 @@ class VerdictTest(unittest.TestCase):
 
     def test_pv4_verdict(self):
         def run(rpm, slope=None, **result):
-            r = {"outcome": "attributed", "position_change": 800 if rpm > 0 else -800, "stop_input_observed": False}
+            r = {"outcome": "attributed", "completion": "velocity_stopped",
+                 "position_change": 800 if rpm > 0 else -800, "stop_input_observed": False}
             r.update(result)
             return {"rpm": rpm, "record": 2, "slope": vel.rate(rpm) * (1 if rpm > 0 else -1) if slope is None else slope,
                     "result": r, "settle": {}}
@@ -300,7 +308,127 @@ class VerdictTest(unittest.TestCase):
         self.assertIn("alarm", vel.abort_problem({"alarm": 5}))
         self.assertIn("slope", vel.abort_problem({"verdict": ("FAIL", "slope 10 /s")}))
         self.assertIn("moving", vel.abort_problem({"after": {"moving": True}}))
-        self.assertIsNone(vel.abort_problem({"verdict": ("PASS", ""), "terminal": {"ok": True}, "after": {"moving": False}}))
+        self.assertIsNone(vel.abort_problem({"verdict": ("PASS", ""), "terminal": {"ok": True, "stop_completion": "observed"},
+                                              "after": {"moving": False}}))
+
+
+class SimulatedCasesTest(unittest.TestCase):
+    """Run the case recipes and graders with scripted measurement and write boundaries."""
+
+    def test_selectors_plans_and_grades(self):
+        separate = {"V1", "PV6"}
+        cases = list(vel.CASES)
+        for cid in cases:
+            with self.subTest(case=cid):
+                address = 2 if cid.startswith("C") else 1
+                args = scenarios.arguments(["--scenario", "velocity-jog-pv", "--firmware", __file__,
+                                            "--plan-only", "--address", str(address), "--image-level", "21",
+                                            "--c4-rpm", "3000", "--cases", cid])
+                if cid == "V1":
+                    args.v1_restore_relation = START_RELATION
+                scenario = scenarios.folder_plan(args, BASELINE)
+                self.assertTrue(scenario["restoration_plan"]["admissible"], scenario["restoration_plan"]["refused"])
+                self.assertEqual([c["id"] for c in scenario["cases"]], [cid])
+                run = scenarios._Run(scenario, mock.Mock())
+                if vel.CASES[cid]["kind"] == "not-run":
+                    bench = mock.Mock()
+                    scenarios._velocity(bench, args, {}, run, BASELINE)
+                    self.assertFalse(scenario["write_list"])
+                    self.assertEqual(run.cases[cid]["verdicts"], {"drive-reported": "NOT RUN"})
+                    self.assertFalse(bench.mock_calls)
+                    args.plan_only = False
+                    with redirect_stdout(StringIO()), self.assertRaisesRegex(records.BenchError, "before opening the port"):
+                        scenarios.run_folder(args, port_opener=bench.open, check_board=bench.check_board)
+                    self.assertFalse(bench.mock_calls)
+                elif cid not in separate:
+                    self.exercise(args, run, cid)
+
+    def exercise(self, args, run, cid):
+        bench = SpeedBench()
+        live = vel.Live(bench, run, BASELINE, args, 5)
+        state = {"jog": 30, "pv": {}, "layout": "baseline"}
+
+        def layout(_, name):
+            state["layout"] = name
+
+        def restore(_):
+            state["layout"] = "baseline"
+
+        def jog(_, rpm, acceleration=100, deceleration=100):
+            if abs(rpm) > 60:
+                return {"admitted": False, "reason": "outside_velocity_limits"}
+            state["jog"] = rpm
+            return {"ok": True, "readback": [rpm & 0xFFFF, acceleration, deceleration]}
+
+        def serial_run(_, rpm, duration, *, cell=None, **kwargs):
+            a, d, subdiv = cell or (100, 100, 1000)
+            samples = [sample(1 + i * .05, int(i * .05 * rpm * subdiv / 60)) for i in range(1, duration // 50)]
+            terminal = {"ok": True, "staging_words": [rpm & 0xFFFF, a, d], "stop_completion": "observed"}
+            if cid == "R4":
+                terminal.update(ok=False, detail=vel.STOP_INPUT_DETAIL)
+                samples = [sample(1.1, 50, motion=4, speed=30), sample(1.5, 200), sample(1.6, 200)]
+            return {"samples": samples, "terminal": terminal, "start_us": 1_000_000,
+                    "stop_due_us": 1_000_000 + duration * 1000}
+
+        def arm(_, tokens, output, width, **kwargs):
+            if cid == "G2" and tokens[-1] == "pin3":
+                return {"refused": "pv_edge_needs_deadman"}
+            if tokens[0] == "pv":
+                rpm = vel.signed16(state["pv"][int(tokens[2])])
+            else:
+                function = vel.LAYOUTS[state["layout"]][tokens[1]][1]
+                rpm = abs(state["jog"]) if function == 9 else -abs(state["jog"]) if function == 10 else state["jog"]
+            on = 10_000_000
+            off = on + width * 1000
+            speed = rpm * 1000 / 60
+            timeline = [{"request_us": on + i * 100_000, "reply_us": on + i * 100_000,
+                         "change": round(speed * i / 10)} for i in range(1, 9)]
+            result = {"outcome": "stopped" if cid == "PV3" else "attributed", "completion": "velocity_stopped",
+                      "position_change": timeline[-1]["change"], "stopped_after_stop": cid == "PV3"}
+            return {"result": result, "on_us": on, "source": {"off_us": off}, "timeline": timeline,
+                    "width_ms": width, "settle": {"moving": False}, "finish": {"release": True}}
+
+        def call(name, **kwargs):
+            if name == "bench":
+                return {"ok": True, "outputs": list(bench.outputs.values())}
+            if name == "velocity-limits" and kwargs.get("host_args") == ("raise",):
+                return {"ok": False, "reason": "no_promoted_cells"}
+            return {"ok": True, "operation_id": 42}
+
+        refusal = {"accepted": False, "refused": {"reason": "outside_velocity_limits"}}
+        with ExitStack() as stack:
+            for name, substitute in {
+                "jog_set": jog, "set_layout": layout, "restore_layout": restore, "velocity_run": serial_run,
+                "arm_trial": arm, "set_pv_record": lambda _, n, speed: state["pv"].update({n: speed}),
+                "settle": lambda *a: {"moving": False, "samples": []}, "alarm_check": lambda _: {},
+                "refused_request": lambda *a: refusal, "read_interruption": lambda _: 0
+            }.items():
+                stack.enter_context(mock.patch.object(vel, name, side_effect=substitute))
+            for name in ("write_field", "velocity_snapshot", "qualify_velocity", "deadman_on", "deadman_renew",
+                         "select_pins", "pv_reads", "install_motion_facts"):
+                stack.enter_context(mock.patch.object(vel, name))
+            stack.enter_context(mock.patch.object(live, "call", side_effect=call))
+            detail = vel.run_cases(live, args, [cid])
+        vel.case_verdicts(run, cid, detail, None)
+        self.assertEqual(run.cases[cid]["verdicts"], {level: "PASS" for level in vel.CASES[cid]["levels"]})
+        self.assertEqual(state["layout"], "baseline")
+        if cid == "PV3":
+            trials = detail["cases"][cid]["trials"]
+            self.assertEqual(len(trials), 3)
+            self.assertTrue(all(t["finish"]["release"] for t in trials[:2]))
+            self.assertIn("not run", trials[2]["second_edge"])
+            trials[0]["result"].update(outcome="no_start", position_change=0)
+            vel.case_verdicts(run, cid, detail, None)
+            self.assertEqual(run.cases[cid]["verdicts"], {"drive-reported": "FAIL"})
+        if cid in ("C2", "C4"):
+            trials = detail["cases"][cid]["trials"]
+            for evidence in ({"terminal": {"ok": False}}, {"terminal": {"ok": True, "stop_completion": "not_observed"}},
+                             {"ramp_words_match": False}):
+                original = trials[0].copy()
+                trials[0].update(evidence)
+                vel.case_verdicts(run, cid, detail, None)
+                self.assertEqual(run.cases[cid]["verdicts"], {"drive-reported": "FAIL"})
+                trials[0] = original
 
 
 class SessionRebuildTest(unittest.TestCase):
@@ -360,7 +488,9 @@ class PvGroupTest(unittest.TestCase):
                                  "request_us": t_us - 1000, "reply_us": t_us + 1000})
         out = {"members": list(speeds), "speeds": speeds, "on_us": self.ON, "source": {"off_us": self.OFF},
                "timeline": timeline,
-               "results": {a: {"outcome": "attributed", "effect": "velocity_run", "position_change": 900} for a in speeds}}
+               "results": {a: {"outcome": "attributed", "effect": "velocity_run", "completion": "velocity_stopped",
+                               "position_change": 900} for a in speeds},
+               "cleanup": {"ready": True}}
         out["slopes"] = {a: vel.member_slope(out, a) for a in speeds}
         out.update(changes)
         return out
@@ -373,7 +503,7 @@ class PvGroupTest(unittest.TestCase):
 
     def test_plan_writes_every_member_once(self):
         class Args:
-            address, cases, image_level = 1, ["PV1", "PV6"], 14
+            address, cases, image_level = 1, ["PV6"], 14
         saved = records.restoration_plan
         records.restoration_plan = lambda *a, **k: {}
         try:
@@ -388,8 +518,8 @@ class PvGroupTest(unittest.TestCase):
             self.assertIn((drive, "drive.interruption", None), keys)
             entry = [e for e in write_list if (e["drive"], e["key"], e["index"]) == (drive, "records.speed.speed", vel.PV6_RECORD)]
             self.assertEqual(len(entry), 1)
-            if drive != Args.address:  # Drive A's record 2 is PV1's table entry; its restore is the same.
-                self.assertEqual(entry[0]["candidate"], vel.pv6_speeds()[drive])
+            self.assertEqual(entry[0]["candidate"], vel.pv6_speeds()[drive])
+        self.assertEqual(len(keys), 18)
 
     def test_member_slopes_and_verdict(self):
         t = self.trial()
@@ -419,18 +549,22 @@ class PvGroupTest(unittest.TestCase):
         self.assertEqual(run.verdicts, [("drive-reported", "NOT RUN")])
 
     class Live:
-        def __init__(self, fail_inspect=False):
+        def __init__(self):
             self.calls, self.record, self.timeout, self.deadman_on_us, self.address = [], {}, 5, None, 1
-            self.fail_inspect = fail_inspect
 
         def call(self, name, **kw):
             self.calls.append((name, kw.get("host_args"), kw.get("driver_args"), kw.get("address")))
             if name == "arm-pv":
                 return {"ok": True, "session": {"operation_id": 9, "members": [
-                    {"address": a, "stored_rpm": rpm, "expected_direction": 1} for a, rpm in vel.pv6_speeds().items()]}}
+                    {"address": a, "stored_rpm": rpm, "expected_direction": 1, "record": vel.PV6_RECORD,
+                     "record_operation_id": a + 10, "record_words": [rpm, 0, 0, 0, 0]}
+                    for a, rpm in vel.pv6_speeds().items()]}}
+            if name == "driver":
+                return {"ok": True, "observation": {"raw": [0] * 6}}
+            if name == "segment":
+                return {"ok": True, "address": kw["address"], "segment_index": vel.PV6_RECORD,
+                        "operation_id": kw["address"] + 10, "observation": {"raw": [vel.pv6_speeds()[kw["address"]], 0, 0]}}
             if name == "arm-inspect":
-                if self.fail_inspect and any(c[0] == "arm-trigger" for c in self.calls):
-                    raise vel.probe.BenchError("console lost")
                 return {"ok": True, "session": {"phase": "done", "isolation": {"admitted": True, "rows": []},
                                                 "source": {"on_us": 1, "off_us": 2}, "members": []}}
             return {"ok": True, "result": "accepted"}
@@ -445,11 +579,11 @@ class PvGroupTest(unittest.TestCase):
     def run_trial(self, live):
         with mock.patch.object(vel, "headroom", lambda live: None), \
                 mock.patch.object(vel, "select_pins", lambda live, record, count, members=None:
-                                  live.calls.append(("pins", record, count, tuple(members)))), \
-                mock.patch.object(vel.starts, "finish_session", lambda live, session: {"release": True}), \
-                mock.patch.object(vel.starts, "settle_stopped", lambda live, members, group=False:
-                                  ([], {a: None for a in members})):
-            return vel.pv_group_trial(live, vel.PV6_RECORD, vel.pv6_speeds())
+                                  live.calls.append(("pins", record, count, tuple(members)))):
+            trial = {"record": vel.PV6_RECORD, "speeds": vel.pv6_speeds(),
+                     "before": {address: {"words": [0, 0, 0]} for address in vel.DRIVES}}
+            vel.pv_group_trial(live, trial)
+            return trial
 
     def test_trial_sequence(self):
         live = self.Live()
@@ -469,11 +603,133 @@ class PvGroupTest(unittest.TestCase):
         self.assertNotIn("group-stop", names)
         self.assertEqual(sorted(trial["armed"]), sorted(vel.DRIVES))
 
-    def test_exception_sends_group_stop(self):
-        live = self.Live(fail_inspect=True)
-        with self.assertRaises(vel.probe.BenchError):
+    def test_mismatched_member_record_refuses_before_trigger(self):
+        live = self.Live()
+        original = live.call
+
+        def changed(name, **kwargs):
+            reply = original(name, **kwargs)
+            if name == "arm-pv":
+                reply["session"]["members"][1]["stored_rpm"] *= -1
+            return reply
+
+        live.call = changed
+        with self.assertRaisesRegex(records.BenchError, "record differs on drive 2"):
             self.run_trial(live)
-        self.assertIn(("group-stop", ("fast",), None, None), live.calls)
+        self.assertFalse(any(c[0] == "arm-trigger" for c in live.calls))
+
+    def test_confirmed_pv6_cleanup_restores_and_reads_back_each_drive(self):
+        bench = SpeedBench()
+        args = mock.Mock(address=1, image_level=14, cases=["PV6"], v1_restore_relation=None)
+        run = mock.Mock()
+        live = vel.Live(bench, run, BASELINE, args, 5)
+        _, plan, *_ = vel.plan(args, BASELINE, live.facts)
+        original_command = bench._command
+        read_key = "segment.speed.%d" % vel.PV6_RECORD
+        for address, rpm in vel.pv6_speeds().items():
+            bench.io(address)[1:5] = [13, 14, 15, 16]
+            bench.settings[address][read_key][0] = rpm
+
+        def command(name, address, host, driver, kwargs):
+            if name in ("group-clear", "release"):
+                return {"ok": True}
+            if name == "arm-inspect":
+                return {"ok": True, "session": {"phase": "done"}}
+            if name == "segment" and driver[2:] and driver[2] == "set":
+                return bench._group_write(address, read_key, 0, int(driver[4]), 0x00C3)
+            return original_command(name, address, host, driver, kwargs)
+
+        bench._command = command
+        trial = live.pv6 = self.trial(group_requested=True, session_id=9)
+        vel.settle_pv6(live, trial)
+        self.assertTrue(trial["cleanup"]["ready"])
+        self.assertTrue(trial["finish"]["release"])
+        results = scenarios._stop_restore(bench, live, run, plan, 5, owner=1, velocity_layout=True)
+        self.assertEqual(len(results), 18)
+        self.assertTrue(all(entry["restored"] and not entry["uncertain"] for entry in results), results)
+        self.assertEqual([entry["drive"] for entry in results], [1] * 6 + [2] * 6 + [4] * 6)
+        for address in vel.DRIVES:
+            self.assertEqual(bench.io(address), BASELINE["drives"][str(address)]["reads"]["io"]["raw"])
+            self.assertEqual(bench.settings[address][read_key][0],
+                             records.baseline_field(BASELINE, address, "records.speed.speed", vel.PV6_RECORD)["value"])
+        self.assertFalse(any(name == "stop" for name, _ in bench.calls))
+        with self.assertRaisesRegex(records.BenchError, "already attempted"):
+            scenarios._stop_restore(bench, live, run, plan, 5, owner=1, velocity_layout=True)
+
+    def test_nested_cleanup_preserves_original_failure_without_replaying_or_inverting(self):
+        for state, fail_trigger in (("idle", False), ("moving", False), ("unreadable", False), ("moving", True)):
+            with self.subTest(state=state, fail_trigger=fail_trigger):
+                bench = mock.Mock(synchronized=True)
+                run = mock.Mock()
+                args = mock.Mock(address=1, image_level=14, cases=["PV6"], v1_restore_relation=None)
+                live = vel.Live(bench, run, BASELINE, args, 5)
+                calls = []
+
+                def command(name, *, address=None, host_args=(), **kwargs):
+                    calls.append((name, address, host_args))
+                    if name == "arm-pv":
+                        reply = self.Live().call(name)
+                        for member in reply["session"]["members"]:
+                            member["record_words"][1:3] = baseline_words(member["address"])[1:]
+                        return reply
+                    if name == "segment":
+                        reply = self.Live().call(name, address=address)
+                        reply["observation"]["raw"] = baseline_words(address)
+                        if any(call[0] == "group-read-state" for call in calls):
+                            reply["observation"]["raw"][0] = vel.pv6_speeds()[address]
+                        return reply
+                    if name == "arm-inspect":
+                        raise records.BenchError("original observation failed")
+                    if name == "arm-trigger" and fail_trigger:
+                        return {"ok": False, "result": "source_fault", "reason": "ON uncertain"}
+                    if name == "group-stop" or (name == "stop" and address == 2):
+                        raise records.BenchError("lost stop reply")
+                    if name == "stop":
+                        return {"ok": True, "execution": "acknowledged", "outcome": "observed"}
+                    return {"ok": True}
+
+                def read_state(address):
+                    if address == 2 and state == "unreadable":
+                        return None
+                    return sample(1, 0, motion=4 if address == 2 and state == "moving" else 1)
+
+                def baseline_words(address):
+                    return [records.baseline_field(BASELINE, address, "records.speed." + key, vel.PV6_RECORD)["value"]
+                            for key in ("speed", "acceleration", "deceleration")]
+
+                def observe(console, *, address, **kwargs):
+                    if address == 2 and state != "idle":
+                        raise records.BenchError(state)
+                    return {"address": address, "operation_id": 42, "state_blocks": [
+                        {"block": 0, "enabled": True, "released": False}]}
+
+                bench.command.side_effect = command
+                with mock.patch.object(live, "read_state", side_effect=read_state), \
+                        mock.patch.object(vel, "headroom"), mock.patch.object(vel, "select_pins"), \
+                        mock.patch.object(vel, "read_interruption", return_value=0), \
+                        mock.patch.object(vel, "set_layout"), mock.patch.object(vel, "write_field") as write, \
+                        mock.patch.object(vel, "io_words", return_value=[0, 13, 14, 15, 16]), \
+                        mock.patch.object(vel.records, "check_input_agreement"), \
+                        mock.patch.dict(vel.restore_layout.__kwdefaults__, {"write": mock.Mock()}) as defaults, \
+                        mock.patch.object(vel.probe, "observe_stopped", side_effect=observe):
+                    error = "PV6 trigger source_fault ON uncertain" if fail_trigger else "original observation failed"
+                    with self.assertRaisesRegex(records.BenchError, "^" + error + "$"):
+                        vel.case_pv6(live)
+                    self.assertEqual(write.call_count, len(vel.DRIVES))
+                    with self.assertRaisesRegex(records.BenchError, "unconfirmed"):
+                        scenarios._stop_restore(bench, live, run, {}, 5, owner=1, velocity_layout=True)
+                    defaults["write"].assert_not_called()
+                self.assertEqual([a for name, a, _ in calls if name == "stop"], list(vel.DRIVES))
+                self.assertFalse(any(name in ("group-stop", "group-clear", "useaddr") for name, _, _ in calls))
+                self.assertTrue(run.hold_selection)
+                self.assertEqual(live.pv6["error"], error)
+                self.assertTrue(live.pv6["trigger_attempted"])
+                cleanup = live.pv6["cleanup"]
+                self.assertEqual(cleanup["stop_observed"], {1: True, 2: False, 4: True})
+                self.assertIsNone(cleanup["stop_attempts"][2])
+                self.assertIn("lost stop reply", cleanup["prepared_stop_errors"][0])
+                self.assertEqual(sorted(cleanup["standstill"]), vel.DRIVES if state == "idle" else [1, 4])
+                self.assertFalse(cleanup["ready"])
 
 
 if __name__ == "__main__":

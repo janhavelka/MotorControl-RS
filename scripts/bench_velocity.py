@@ -19,6 +19,7 @@ unit-tested (``test/bench_velocity_test.py``).
 import contextlib
 import time
 
+import bench_group
 import bench_input_starts as starts
 import bench_probe as probe
 import bench_records as records
@@ -309,6 +310,7 @@ class Live(starts.Live):
         self.stop_unconfirmed = False
         self.action_unconfirmed = None
         self.pending_write = None
+        self.pv6 = None
         self.deadman_on_us = None
         self.relay_operations = 0
         self.inverted = False  # X3 holds input polarity 1 (a dead-man layout).
@@ -606,7 +608,7 @@ def velocity_run(live, rpm, duration_ms, stop="normal", cell=None, sample=True, 
         trial["terminal"] = {k: t.get(k) for k in ("ok", "state", "outcome", "status", "detail", "completion",
                                                      "operation_id", "address", "target", "generation", "host_serial", "setup_execution",
                                                      "execution", "staging_applied", "staging_words", "stop_execution",
-                                                     "stop_completion", "stop_due_us", "uncertain")}
+                                                     "stop_completion", "stop_outcome", "needs_stop", "stop_due_us", "uncertain")}
         trial["start_us"] = (t.get("trigger_evidence") or {}).get("latest_us")
         trial["stop_due_us"] = t.get("stop_due_us")
         trial["outcome"] = velocity_outcome(t)
@@ -914,10 +916,12 @@ def case_v1(live):
                     raise probe.BenchError("V1 velocity words differ from the expected speed and ramps")
                 trial = velocity_run(live, rpm, 1000)
                 terminal = trial.get("terminal") or {}
-                if not terminal.get("ok") or terminal.get("uncertain"):
+                if not terminal.get("ok") or terminal.get("stop_completion") != "observed" or terminal.get("uncertain"):
                     if not trial.get("refused"):
                         live.pending_write = "velocity"
                     raise probe.BenchError("V1 velocity run not confirmed")
+                if terminal.get("staging_words") != [rpm & 0xFFFF, ramp, ramp]:
+                    raise probe.BenchError("V1 effective velocity words differ from the requested ramps")
                 trial.update(ramp=ramp, start_speed=initial)
                 trial["settle"] = settle(live, 0.8)
                 pts = points(trial["samples"])
@@ -1019,7 +1023,8 @@ def pv4_verdict(trials) -> tuple:
     for t in trials:
         r = t.get("result") or {}
         s, want = t.get("slope"), rate(t["rpm"]) * (1 if t["rpm"] > 0 else -1)
-        ok = (not t.get("refused") and r.get("outcome") == "attributed" and s is not None and
+        ok = (not t.get("refused") and r.get("outcome") == "attributed" and
+              r.get("completion") == "velocity_stopped" and s is not None and
               abs(s - want) <= SLOPE_TOLERANCE_B * abs(want) and (r.get("position_change") or 0) * want > 0 and
               not r.get("stop_input_observed") and not (t.get("settle") or {}).get("moving"))
         bad = bad or not ok
@@ -1092,29 +1097,34 @@ def declare_group(live):
         live.call("group-reference", host_args=(str(address), "revoke"))
 
 
-def group_stop(live):
-    """The prepared stop of a group run: group stop fast (every bench output drops first)."""
-    live.deadman_on_us = None
-    return live.call("group-stop", host_args=("fast",), timeout_s=max(live.timeout, 10))
-
-
 def member_slope(trial, address) -> float | None:
     """timeline_slope of one member's own samples in a group trial."""
     return timeline_slope({"on_us": trial.get("on_us"), "source": trial.get("source"),
                            "timeline": [e for e in trial.get("timeline", []) if e.get("address") == address]})
 
 
-def pv_group_trial(live, record, speeds, width_ms=PV6_WIDTH_MS, window_ms=10000):
+def pv6_record(live, address, record):
+    reply = live.checked("segment", driver_args=("speed", str(record), "read"), address=address)
+    if reply.get("address") != address or reply.get("segment_index") != record or not reply.get("operation_id"):
+        raise probe.BenchError("PV6 record read is unbound on drive %d" % address)
+    return {"operation_id": reply["operation_id"], "words": reply["observation"]["raw"][:3]}
+
+
+def pv_group_trial(live, trial, width_ms=PV6_WIDTH_MS, window_ms=10000):
     """One group PV run: shared PIN levels, member reads, ``arm pv x0 N pin3 group``,
-    one trigger, every member's samples until done; group stop fast on any exception."""
+    one trigger, every member's samples until done."""
     headroom(live)
-    trial = {"record": record, "members": list(DRIVES), "speeds": dict(speeds), "width_ms": width_ms}
+    record = trial["record"]
+    trial["width_ms"] = width_ms
     live.record["selection"] = {"outputs": list(PIN_OUTPUTS), "trigger": "mosfet1"}
     select_pins(live, record, 3, members=DRIVES)
     live.checked("group-read-state", timeout_s=max(live.timeout, 10))
+    reads = trial["record_reads"] = {}
     for address in DRIVES:  # Each member's own facts: 0x0051, its record read, fresh state, FINITE_MOVE records.
-        live.checked("driver", driver_args=("read",), address=address)
-        live.checked("segment", driver_args=("speed", str(record), "read"), address=address)
+        with on_drive(live, address):
+            if read_interruption(live) != 0:
+                raise probe.BenchError("PV6 level mode unconfirmed on drive %d" % address)
+        reads[address] = pv6_record(live, address, record)
         live.read_state(address)
         for terminal in records.TERMINALS:
             live.checked("io-qualification-install", host_args=("member", str(address), terminal,
@@ -1123,107 +1133,167 @@ def pv_group_trial(live, record, speeds, width_ms=PV6_WIDTH_MS, window_ms=10000)
     reply = live.call("arm-pv", host_args=("x0", str(record), "pin3", "group", "poll-ms", "50", "window-ms", str(window_ms)))
     if not reply.get("ok"):
         trial["refused"] = "arm %s %s (drive %s)" % (reply.get("result"), reply.get("reason"), reply.get("refused_address"))
-        return trial
+        return
     session = reply["session"]["operation_id"]
     trial["session_id"] = session
     trial["armed"] = {m["address"]: {k: m.get(k) for k in ("stored_rpm", "expected_direction", "record", "record_words",
                                                            "record_operation_id", "baseline_position")}
                       for m in reply["session"].get("members", [])}
-    try:
-        trigger = live.call("arm-trigger", host_args=(str(session), "mosfet1", str(width_ms)))
-        decided = starts.wait_phase(live, session, lambda s: s["phase"] != "triggering", 5.0)
-        isolation = decided.get("isolation") or {}
-        trial["isolation"] = {"admitted": isolation.get("admitted"), "row": isolation.get("row"), "reason": isolation.get("reason"),
-                              "rows": [{k: r.get(k) for k in ("address", "member", "row", "reason")}
-                                       for r in isolation.get("rows", [])]}
-        if not trigger.get("ok") or not isolation.get("admitted"):
-            trial["refused"] = "trigger %s %s (%s %s)" % (trigger.get("result"), trigger.get("reason"), isolation.get("row"),
-                                                         isolation.get("reason"))
-            return trial
-        trial["on_us"] = (decided.get("source") or {}).get("on_us")
-        began, timeline = time.monotonic(), []
-        while True:
-            s = starts.inspect(live, session)
-            for m in s.get("members", []):
-                r = m.get("result") or {}
-                timeline.append({"address": m["address"], "change": r.get("position_change"),
-                                 "request_us": r.get("last_request_us"), "reply_us": r.get("last_reply_us"),
-                                 "outcome": r.get("outcome"), "running": r.get("running_observed")})
-            if s["phase"] == "done" or time.monotonic() - began > window_ms / 1000.0 + 5.0:
-                break
-            time.sleep(0.1)
-        trial["timeline"] = timeline
-        final = starts.inspect(live, session)
-        trial["source"] = final.get("source")
-        trial["results"] = {m["address"]: m.get("result") for m in final.get("members", [])}
-    except BaseException:
-        try:
-            trial["exception_stop"] = group_stop(live).get("result")
-        except Exception as error:  # noqa: BLE001 - keep the original error
-            trial["exception_stop"] = "failed: %s" % error
-        raise
-    finally:
-        trial["finish"] = starts.finish_session(live, session)
-        live.call("bench", host_args=("off",))
-        moving, after = starts.settle_stopped(live, DRIVES, group=True)
-        if moving:
-            trial["continued_motion"] = moving
-        trial["after"] = {a: (stops.position(x) if x else None) for a, x in after.items()}
+    for address, rpm in trial["speeds"].items():
+        member = trial["armed"].get(address, {})
+        words = member.get("record_words") or []
+        if (member.get("record") != record or member.get("stored_rpm") != rpm or
+                member.get("expected_direction") != (1 if rpm > 0 else -1) or
+                words[:3] != [rpm & 0xFFFF, *trial["before"][address]["words"][1:]] or
+                words[:3] != reads[address]["words"] or member.get("record_operation_id") != reads[address]["operation_id"]):
+            raise probe.BenchError("PV6 armed record differs on drive %d" % address)
+    trial["trigger_attempted"] = True
+    trigger = trial["trigger_reply"] = live.call("arm-trigger", host_args=(str(session), "mosfet1", str(width_ms)))
+    if not trigger.get("ok"):
+        raise probe.BenchError("PV6 trigger %s %s" % (trigger.get("result"), trigger.get("reason")))
+    decided = starts.wait_phase(live, session, lambda s: s["phase"] != "triggering", 5.0)
+    isolation = decided.get("isolation") or {}
+    trial["isolation"] = {"admitted": isolation.get("admitted"), "row": isolation.get("row"), "reason": isolation.get("reason"),
+                          "rows": [{k: r.get(k) for k in ("address", "member", "row", "reason")}
+                                   for r in isolation.get("rows", [])]}
+    if not isolation.get("admitted"):
+        raise probe.BenchError("PV6 trigger isolation %s %s" % (isolation.get("row"), isolation.get("reason")))
+    trial["on_us"] = (decided.get("source") or {}).get("on_us")
+    began, timeline = time.monotonic(), []
+    trial["timeline"] = timeline
+    while True:
+        s = starts.inspect(live, session)
+        for m in s.get("members", []):
+            r = m.get("result") or {}
+            timeline.append({"address": m["address"], "change": r.get("position_change"),
+                             "request_us": r.get("last_request_us"), "reply_us": r.get("last_reply_us"),
+                             "outcome": r.get("outcome"), "running": r.get("running_observed")})
+        if s["phase"] == "done":
+            break
+        if time.monotonic() - began > window_ms / 1000.0 + 5.0:
+            raise probe.BenchError("PV6 session did not finish")
+        time.sleep(0.1)
+    trial["source"] = s.get("source")
+    trial["results"] = {m["address"]: m.get("result") for m in s.get("members", [])}
     trial["slopes"] = {a: member_slope(trial, a) for a in DRIVES}
-    return trial
+
+
+def pv6_standstill(live, errors):
+    states = {}
+    for address in DRIVES:
+        try:
+            state = records.enabled_idle(live, address)
+            if state.get("address") != address:
+                raise probe.BenchError("state names a different drive")
+            states[address] = state
+        except (Exception, KeyboardInterrupt) as error:
+            errors[address] = str(error) or "interrupted"
+    return states
+
+
+def pv6_stops(live, cleanup):
+    cleanup["stop_observed"] = bench_group.addressed_stops(live, DRIVES, cleanup["stop_attempts"], cleanup)
+
+
+def settle_pv6(live, trial):
+    """Own the whole stop attempt, including exceptions before the final observation."""
+    cleanup = trial["cleanup"] = {"ready": False, "stop_attempts": {}, "stop_observed": {}, "errors": {}}
+    live.stop_unconfirmed = True
+    try:
+        off = cleanup["outputs"] = records.outputs_off(live.console, timeout_s=live.timeout)
+        if not off["outputs_off"]:
+            cleanup["errors"]["outputs"] = "outputs off unconfirmed"
+    except (Exception, KeyboardInterrupt) as error:
+        cleanup["errors"]["outputs"] = str(error) or "interrupted"
+    live.deadman_on_us = None
+    emergency = bool(trial.get("error") or cleanup["errors"])
+    if emergency:
+        pv6_stops(live, cleanup)
+    if trial.get("session_id") is not None:
+        try:
+            trial["finish"] = starts.finish_session(live, trial["session_id"])
+            if not trial["finish"].get("release"):
+                cleanup["errors"]["session"] = "PV6 session release unconfirmed"
+        except (Exception, KeyboardInterrupt) as error:
+            cleanup["errors"]["session"] = str(error) or "interrupted"
+    if not emergency:
+        cleanup["before_stop_errors"] = {}
+        cleanup["before_stop"] = pv6_standstill(live, cleanup["before_stop_errors"])
+        trial["continued_motion"] = [a for a in DRIVES if a not in cleanup["before_stop"]]
+        if cleanup["errors"] or trial["continued_motion"]:
+            pv6_stops(live, cleanup)
+    cleanup["standstill_errors"] = {}
+    cleanup["standstill"] = (pv6_standstill(live, cleanup["standstill_errors"])
+                             if cleanup["stop_attempts"] else cleanup.get("before_stop", {}))
+    stops_confirmed = not cleanup["stop_attempts"] or all(cleanup["stop_observed"].get(a) for a in DRIVES)
+    cleanup["ready"] = (stops_confirmed and len(cleanup["standstill"]) == len(DRIVES) and
+                        "session" not in cleanup["errors"] and "outputs" not in cleanup["errors"])
+    live.stop_unconfirmed = not cleanup["ready"]
 
 
 def case_pv6(live):
     """PV6 (wired bench 14 F5): every input drive in pin3 with record 2 at its own
-    speed and 0x0051 = 0, one group PV arm and one trigger. Record speeds and
-    0x0051 return through the run's restoration plan; the layouts here."""
-    speeds = pv6_speeds()
-    prepared, trials, errors = [], [], []
+    speed and 0x0051 = 0, one group PV arm and one trigger."""
+    if live.pv6 is not None:
+        raise probe.BenchError("PV6 already attempted in this run")
+    trial = live.pv6 = {"record": PV6_RECORD, "members": list(DRIVES), "speeds": pv6_speeds()}
     try:
+        before = trial["before"] = {}
         for address in DRIVES:
             with on_drive(live, address):
-                prepared.append(address)
-                if read_interruption(live) != 0:
-                    write_field(live, "drive.interruption", 0)
-                set_layout(live, "pin3")
-                set_pv_record(live, PV6_RECORD, speeds[address])
-        declare_group(live)
-        trials.append(pv_group_trial(live, PV6_RECORD, speeds))
-    finally:
-        live.call("group-clear")
-        live.call("bench", host_args=("off",))
-        for address in prepared:
+                mode = read_interruption(live)
+            before[address] = pv6_record(live, address, PV6_RECORD)
+            before[address]["mode"] = mode
+            baseline_words = [records.baseline_field(live.baseline, address, "records.speed." + key, PV6_RECORD)["value"]
+                              for key in ("speed", "acceleration", "deceleration")]
+            if (mode != records.baseline_field(live.baseline, address, "drive.interruption")["value"] or
+                    before[address]["words"] != baseline_words):
+                raise probe.BenchError("PV6 original mode or record differs from baseline on drive %d" % address)
+        trial["setup_attempted"] = True
+        for address in DRIVES:
             with on_drive(live, address):
-                try:
-                    restore_layout(live)
-                except Exception as error:  # noqa: BLE001 - restore the other drives first
-                    errors.append("drive %d: %s" % (address, error))
-    if errors:
-        raise probe.BenchError("PV6 layout restore failed: " + "; ".join(errors))
-    if trials and trials[0].get("continued_motion"):
-        raise probe.BenchError("motion continued after the group PV run; group stop fast sent")
-    return {"trials": trials}
+                mode = before[address]["mode"]
+                if mode != 0:
+                    write_field(live, "drive.interruption", 0, expected_prior=mode)
+                set_layout(live, "pin3")
+                write_field(live, "records.speed.speed", trial["speeds"][address], PV6_RECORD,
+                            expected_prior=before[address]["words"][0])
+        trial["group_requested"] = True
+        declare_group(live)
+        pv_group_trial(live, trial)
+    except (Exception, KeyboardInterrupt) as error:
+        trial["error"] = str(error) or "interrupted"
+        raise
+    finally:
+        if trial.get("setup_attempted"):
+            settle_pv6(live, trial)
+    if live.stop_unconfirmed:
+        raise probe.BenchError("PV6 standstill or cleanup unconfirmed")
+    return {"trials": [trial]}
 
 
 def pv6_verdict(trial) -> tuple:
     """Every member attributed, moving in its speed's direction at its own rate
     within 5 %, and stopped after the run."""
-    if trial.get("refused"):
-        return "FAIL", trial["refused"]
+    if trial.get("error") or trial.get("refused"):
+        return "FAIL", trial.get("error") or trial["refused"]
+    if not (trial.get("cleanup") or {}).get("ready"):
+        return "FAIL", "standstill or cleanup unconfirmed"
     notes, bad = [], bool(trial.get("continued_motion"))
     for address in trial.get("members", []):
         rpm = trial["speeds"][address]
         r = (trial.get("results") or {}).get(address) or {}
         s = (trial.get("slopes") or {}).get(address)
         want = rate(rpm) * (1 if rpm > 0 else -1)
-        ok = (r.get("outcome") == "attributed" and r.get("effect") in (None, "velocity_run") and s is not None and
+        ok = (r.get("outcome") == "attributed" and r.get("effect") == "velocity_run" and
+              r.get("completion") == "velocity_stopped" and s is not None and
               abs(s - want) <= SLOPE_TOLERANCE_B * abs(want) and (r.get("position_change") or 0) * want > 0)
         bad = bad or not ok
         notes.append("drive %d %+d rpm: %s slope %s/%.0f change %s" % (address, rpm, r.get("outcome"),
                                                                       None if s is None else round(s), want,
                                                                       r.get("position_change")))
-    if not trial.get("members"):
-        return "FAIL", "no members"
+    if trial.get("members") != DRIVES:
+        return "FAIL", "incomplete member list"
     if trial.get("continued_motion"):
         notes.append("still moving after the session: %s" % trial["continued_motion"])
     return ("FAIL" if bad else "PASS"), "; ".join(notes)
@@ -1272,7 +1342,9 @@ def cell_trial(live, rpm, ramp, subdivision, duration_ms, stop="normal", deceler
     trial.update(ramp=ramp, deceleration=deceleration, subdivision=subdivision)
     if trial.get("refused"):
         return trial
-    check = alarm_check(live) if not (trial.get("terminal") or {}).get("ok") else {}
+    terminal = trial.get("terminal") or {}
+    trial["ramp_words_match"] = terminal.get("staging_words") == [rpm & 0xFFFF, ramp, deceleration]
+    check = alarm_check(live) if not terminal.get("ok") else {}
     after = settle(live, CREEP_AFTER_S + 0.3 if creep else 0.6)
     trial["after"] = {"moving": after["moving"], "stop": after.get("stop")}
     late = [x for x in after["samples"] if after["samples"] and
@@ -1288,6 +1360,7 @@ def case_c1(live, out, only=None):
     """C1 rows (ramp, sign) in order; ``only`` limits them (a resumed run). Rows
     are appended to ``out`` as they run, so an abort keeps every finished trial."""
     rows = out.setdefault("rows", [])
+    out["expected_rows"] = len(only) if only else 2 * len(C1_RAMPS)
     for ramp in C1_RAMPS:
         if only and not any(r == ramp for r, _ in only):
             continue
@@ -1324,9 +1397,12 @@ def abort_problem(trial) -> str | None:
         return "alarm %s" % trial["alarm"]
     if trial.get("after", {}).get("moving"):
         return "unresolved stop (moving after the run)"
+    if trial.get("ramp_words_match") is False:
+        return "effective velocity words differ from the qualified cell"
     if trial.get("verdict", ("PASS",))[0] == "FAIL":
         return "slope: %s" % trial["verdict"][1]
-    if trial.get("terminal") and not trial["terminal"].get("ok"):
+    terminal = trial.get("terminal") or {}
+    if not terminal.get("ok") or terminal.get("stop_completion") != "observed":
         return "run outcome %s" % trial.get("outcome")
     return None
 
@@ -1392,9 +1468,9 @@ def case_c3(live, out):
                         row["trials"].append(slim(trial))
                         if trial.get("creep"):
                             row["creeps"] += 1
-                        if row["creeps"] >= 3 or trial.get("alarm") or trial.get("refused"):
-                            row["ended"] = "3 creeps" if row["creeps"] >= 3 else "alarm %s" % trial.get("alarm") \
-                                if trial.get("alarm") else "refused"
+                        problem = abort_problem(trial)
+                        if row["creeps"] >= 3 or problem:
+                            row["ended"] = "3 creeps" if row["creeps"] >= 3 else problem
                             break
     finally:
         write_field(live, "drive.subdivision", base)
@@ -1442,8 +1518,9 @@ def run_cases(live, args, cases):
     live.partial = detail["cases"]
     live.record["input_agreement"] = records.check_input_agreement(live.console, timeout_s=live.timeout)
     records.use_drive(live.console, live.address, timeout_s=live.timeout)
-    velocity_snapshot(live)  # Capture the source for velocity restore.
-    live.checked("velocity-limits", host_args=("reset",))
+    if cases != ["PV6"]:
+        velocity_snapshot(live)  # Capture the source for velocity restore.
+        live.checked("velocity-limits", host_args=("reset",))
     for cid in cases:
         case = CASES[cid]
         problem = plan_problem(case["uses"] + layout_uses(case["layout"]))
@@ -1491,7 +1568,8 @@ def run_cases(live, args, cases):
             elif kind == "stop-budget":
                 detail["cases"][cid] = case_c4(live, highest_passing(detail["cases"].get("C1")) or args.c4_rpm)
         finally:
-            live.call("velocity-limits", host_args=("reset",))
+            if kind != "pv-group":
+                live.call("velocity-limits", host_args=("reset",))
     detail["relay_operations"] = live.relay_operations
     return detail
 
@@ -1560,7 +1638,10 @@ def case_verdicts(run, cid, detail, error):
         return
     if kind == "cell":
         r = out["run"]
-        first = bool(r.get("terminal", {}).get("ok")) and not r.get("refused")
+        terminal = r.get("terminal", {})
+        first = (terminal.get("ok") and terminal.get("stop_completion") == "observed" and
+                 terminal.get("staging_words") == [120, 100, 100] and
+                 not r.get("refused") and not (r.get("settle") or {}).get("moving"))
         slope_v = run_slope(r, 120, SUBDIVISION, 100, SLOPE_TOLERANCE_C) if first else ("FAIL", "not run")
         run.verdict(cid, "drive-reported", "PASS" if first and slope_v[0] == "PASS" else "FAIL",
                     "cell run %s; %s; consumed %s" % (r.get("outcome"), slope_v[1], out["limits_after"].get("consumed_operation_id")), ev)
@@ -1587,10 +1668,13 @@ def case_verdicts(run, cid, detail, error):
                 None if standstill is None else round((t["stop_due_us"] / 1e6) - standstill, 3))
         else:
             r = t.get("result") or {}
-            ok = not t.get("refused") and r.get("completion") == "velocity_stopped" and not (t.get("settle") or {}).get("moving")
+            ok = (not t.get("refused") and r.get("outcome") == "attributed" and
+                  r.get("completion") == "velocity_stopped" and not (t.get("settle") or {}).get("moving"))
             ok = ok and (deadman_before_width(t) if kind == "deadman-jog" else stopped_before_stop(t))
             if kind == "deadman-pv":  # The run moves in the stored speed's direction (PV3n: negative).
                 ok = ok and (r.get("position_change") or 0) * case.get("rpm", 30) > 0
+            else:
+                ok = ok and (r.get("position_change") or 0) > 0
             note = "%s; outcome %s completion %s change %s; lapse at %s s; prepared stop %s" % (
                 t.get("refused") or "armed", r.get("outcome"), r.get("completion"), r.get("position_change"),
                 (t.get("lapse") or {}).get("lapse_at_s"), (t.get("stop_sent") or {}).get("at_s"))
@@ -1621,8 +1705,9 @@ def case_verdicts(run, cid, detail, error):
             r = t.get("result") or {}
             s = t.get("slope")
             want = rate(t["rpm"])
-            good = not t.get("refused") and r.get("outcome") == "attributed" and s is not None and \
-                abs(s - want) <= SLOPE_TOLERANCE_B * want
+            good = (not t.get("refused") and r.get("outcome") == "attributed" and
+                    r.get("completion") == "velocity_stopped" and not (t.get("settle") or {}).get("moving") and
+                    s is not None and abs(s - want) <= SLOPE_TOLERANCE_B * want)
             bad += not good
             notes.append("record %d %d rpm: %s slope %s/%.0f" % (t["record"], t["rpm"], t.get("refused") or r.get("outcome"),
                                                                  None if s is None else round(s), want))
@@ -1638,36 +1723,43 @@ def case_verdicts(run, cid, detail, error):
         return
     if kind == "pv-edge":
         notes, bad = [], 0
+        widths = []
         for t in out["trials"]:
             if "second_edge" in t:
                 notes.append(t["second_edge"])
                 continue
             r = t.get("result") or {}
-            ended = (t.get("stop_sent") is not None or r.get("completion") == "velocity_stopped") and \
-                not (t.get("settle") or {}).get("moving")
+            widths.append(t["width"])
+            ended = (r.get("outcome") == "stopped" and r.get("completion") == "velocity_stopped" and
+                     r.get("stopped_after_stop") is True and (r.get("position_change") or 0) > 0 and
+                     (t.get("finish") or {}).get("release") is True and
+                     not (t.get("settle") or {}).get("moving"))
             bad += t.get("refused") is not None or not ended
             notes.append("width %d: %s, stop at %s s, outcome %s completion %s change %s" % (
                 t["width"], t.get("refused") or "armed", (t.get("stop_sent") or {}).get("at_s"), r.get("outcome"),
                 r.get("completion"), r.get("position_change")))
-        run.verdict(cid, "drive-reported", "PASS" if not bad else "FAIL", "; ".join(notes), ev)
+        run.verdict(cid, "drive-reported", "PASS" if not bad and widths == [50, 3000] else "FAIL", "; ".join(notes), ev)
         return
     if kind == "cells":
         cells = [(row, c) for row in out["rows"] for c in row["cells"]]
         passed = [c["rpm"] for _, c in cells if c.get("verdict") == "PASS"]
         aborted = [r["aborted"] for r in out["rows"] if r.get("aborted")]
-        run.verdict(cid, "drive-reported", "PASS" if cells and not aborted and len(passed) == len(cells) else "FAIL",
+        expected = out.get("expected_rows", 2 * len(C1_RAMPS)) * len(C1_SPEEDS)
+        run.verdict(cid, "drive-reported", "PASS" if not aborted and len(passed) == len(cells) == expected else "FAIL",
                     "%d cells, %d passed; aborted rows %s" % (len(cells), len(passed), aborted), ev)
         return
     if kind == "duration":
         values = [t["verdict"] for t in out["trials"]]
-        run.verdict(cid, "drive-reported", "PASS" if len(values) == 2 and all(v[0] == "PASS" for v in values) else "FAIL",
+        run.verdict(cid, "drive-reported", "PASS" if len(values) == 2 and
+                    all(not abort_problem(t) for t in out["trials"]) else "FAIL",
                     "; ".join(v[1] for v in values), ev)
         return
     if kind == "creep":
         rows = out["rows"]
         creeps = sum(r["creeps"] for r in rows)
         ended = [(r["rpm"], r["stop_point"], r.get("ended")) for r in rows if r.get("ended")]
-        run.verdict(cid, "drive-reported", "PASS" if rows and not creeps and not ended else "FAIL",
+        complete = len(rows) == 4 * len(C3_SPEEDS) and all(len(r["trials"]) == C3_TRIALS for r in rows)
+        run.verdict(cid, "drive-reported", "PASS" if complete and not creeps and not ended else "FAIL",
                     "%d rows, %d runs, %d creeps, ended %s" % (len(rows), sum(len(r["trials"]) for r in rows), creeps, ended), ev)
         return
     if kind == "ramp-words":
@@ -1680,7 +1772,8 @@ def case_verdicts(run, cid, detail, error):
         return
     if kind == "stop-budget":
         values = [t["verdict"] for t in out["trials"]]
-        run.verdict(cid, "drive-reported", "PASS" if len(values) == 2 and all(v[0] == "PASS" for v in values) else "FAIL",
+        run.verdict(cid, "drive-reported", "PASS" if len(values) == 2 and
+                    all(not abort_problem(t) for t in out["trials"]) else "FAIL",
                     "%s rpm: %s" % (out.get("rpm"), "; ".join(v[1] for v in values)), ev)
 
 
@@ -1721,15 +1814,16 @@ def plan(args, baseline, facts_):
     """Scenario-record fields of one velocity-jog-pv run (bench step 1), before any port access."""
     address = args.address
     write_list = []
-    layouts = {CASES[c]["layout"] for c in args.cases}
+    layouts = {CASES[c]["layout"] for c in args.cases if CASES[c]["kind"] not in ("not-run", "pv-group")}
     for terminal in records.TERMINALS:
         functions = [LAYOUTS[name][terminal][1] for name in sorted(layouts) if terminal in LAYOUTS[name]]
         if functions:
             write_list.append({"drive": address, "key": "io." + terminal, "index": None, "candidate": functions[0]})
     if any(spec[2] for name in layouts for spec in LAYOUTS[name].values()):
         write_list.append({"drive": address, "key": "io.input-polarity", "index": None, "candidate": 8})
-    for key in ("jog.speed", "jog.acceleration", "jog.deceleration"):
-        write_list.append({"drive": address, "key": key, "index": None, "candidate": 30})
+    if layouts:
+        for key in ("jog.speed", "jog.acceleration", "jog.deceleration"):
+            write_list.append({"drive": address, "key": key, "index": None, "candidate": 30})
     if {"R6", "PV1", "PV3", "G2", "PV4", "PV3n"} & set(args.cases):
         write_list.append({"drive": address, "key": "drive.interruption", "index": None, "candidate": 1})
         for n in range(1, 9):
@@ -1756,7 +1850,8 @@ def plan(args, baseline, facts_):
     cases = [{"id": c, "required": True, "assertion": CASES[c]["assertion"], "required_levels": list(CASES[c]["levels"])}
              for c in args.cases]
     plans = {c: {"uses": CASES[c]["uses"], "layout": CASES[c]["layout"],
-                 "problem": plan_problem(CASES[c]["uses"] + layout_uses(CASES[c]["layout"]))} for c in args.cases}
+                 "problem": CASES[c].get("reason") or
+                 plan_problem(CASES[c]["uses"] + layout_uses(CASES[c]["layout"]))} for c in args.cases}
     commands = ["velocity read A (the restoration's velocity restore source); velocity limits reset",
                 "R1: velocity 61 rpm native 1000 / 30 rpm native 1001 configured normal (refused)",
                 "R2: velocity limits qualify 120 100 100 1000 2000 normal; velocity 120 rpm native 2000 configured normal; "
@@ -1770,7 +1865,8 @@ def plan(args, baseline, facts_):
                 "PV6: per input drive pin3, driver set interruption 0, segment speed 2 set speed 20|30|40; group set 1 2 4; "
                 "PIN0 through the interlock naming every member; group read state; per member driver read, segment speed 2 "
                 "read, read state, io qualification install member; arm pv x0 2 pin3 group; arm trigger ID mosfet1 2000; "
-                "group stop fast on any exception; group clear; layouts back per drive",
+                "on exception or unconfirmed standstill: one stop fast per address while synchronized; retain replies; "
+                "verify outputs off, session released and stable standstill before group clear and per-drive restoration",
                 "PV4 (signed candidate image, base commit and patch hash in the commit field): segment speed 2 set speed "
                 "-30 (FC06 0xFFE2), read back; arm pv x0 2 pv2-deadman; arm trigger ID mosfet1 1000 with the dead-man "
                 "renewed; then +30",

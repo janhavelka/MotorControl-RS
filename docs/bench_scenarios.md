@@ -4,8 +4,8 @@ Check the [current fixture state](hardware_bench.md#latest-recorded-image-and-se
 Drive 4 still needs [independent start-speed evidence](#selected-position-evidence)
 before positioning.
 Use [offline PT plans](#pt-segments-wired-bench-13) until stage 06.
-Keep PV6 and USB saturation offline pending the
-[cleanup regressions](reports/2026-12-27_ess_prompt_review.md#offline-cleanup-reproductions).
+Keep PV6 and USB saturation offline in the host queue. The
+[PV6 cleanup checks](reports/2026-12-28_ess_07.md) feed the frozen campaign.
 Never use deferred profile restoration or a controller reset to recover
 move eligibility.
 
@@ -1103,8 +1103,8 @@ is missing. V1 installs no position relation for the temporary zero.
 | PV1, PV3, PV4 | `pin3` records 1-8 (12..54 rpm, level mode); `pv2-deadman` edge mode with a prepared stop; record 2 at -30 then +30 rpm in `pv2-deadman` level mode |
 | C1-C4 | Drive 2 cells: 120-3000 rpm x ramps 100/500 x signs (3 trials, 2 s); 300 rpm 10 s; subdivision 6000 creep runs; deceleration 2000 |
 | C5 | Drive 2 ramp words (1000, 1000), (2000, 2000), (100, 1000), (1000, 100) at 60, 300, 1000 rpm, subdivision 1000, the acceleration word plus 1000 ms; each run's slope within 10 %. For a camera run |
-| PV6 | Runs alone (`--cases PV6`): its group selects every drive, which stales the run's velocity snapshot. Drives 1, 2, 4 in `pin3`, record 2 at 20/30/40 rpm, `0x0051` = 0, one group: PIN0 through the interlock naming every member, member reads (`driver read`, `segment speed 2 read`, `read state`, member FINITE_MOVE records), `arm pv x0 2 pin3 group`, one 2000 ms trigger; each member's own slope within 5 %; `group stop fast` on any exception; layouts back per drive, record speeds and `0x0051` through the restoration plan |
-| J4, PV2, PV5 | NOT RUN with their reasons |
+| PV6 | Runs alone (`--cases PV6`) because it changes selection across drives 1, 2 and 4. Check each original mode and record 2, then use `pin3`, `0x0051` = 0 and 20/30/40 rpm. Verify the armed member snapshots before one 2000 ms trigger. Grade each member's own slope within 5 %. Cleanup gets one addressed `stop fast` attempt per drive on a fault. Any unknown stop, missing stable standstill or unresolved session withholds the inverse. The restoration plan verifies the layout, mode and record on each drive before continuing. |
+| J4, PV2, PV5 | NOT RUN. The fixture lacks interlock ownership for the competing JOG and limit inputs, the live selector change and the mixed PT/PV trigger respectively. PV5 refuses in both modes. |
 | G2 | Wired bench 15 regression of the post-audit image (`--image-level 15`): `pin3` edge arm refused, `raise` and JOG 61 refused, then R6 |
 
 Every case's terminal purposes pass the plan checker (`plan_problem`: one

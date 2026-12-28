@@ -631,6 +631,7 @@ void lateFailedPollStopAfterFullRecovery() {
         uint32_t id = 0; assert(startVelocity(app, 1, 1, r, id) == Probe::Action::OK);
         velocityStep(id); velocityStep(id);
         const auto due = view(id).velocityContext->stopDueUs;
+        const auto deadline = view(id).velocityContext->deadlineUs;
         const auto interval = view(id).velocityContext->options.pollIntervalUs;
         for (;;) { // Answer RUNNING up to the last poll before the timed stop.
             waitTx(id);
@@ -652,22 +653,28 @@ void lateFailedPollStopAfterFullRecovery() {
             const auto end = app->recovery.deadlineUs;
             const auto at = service == Service::BEFORE ? end - 1 : service == Service::AT ? end : end + 1;
             assert(operation && hardware.time < at);
+            assert(due < end - 1 && end + 1 < deadline);
             // Every timer read in this turn must observe the chosen instant.
             const auto tick = hardware.clockStep;
             hardware.clockStep = 0;
             advanceHardware(at);
+            assert(hardware.rx.empty() && hardware.events.empty() && !app->owner.active());
             serviceApplication();
             hardware.clockStep = tick;
             const auto result = view(operation).recoveryResult;
             assert(result.deadlineUs == end && result.finishedUs == at);
             assert(result.deadlineUs - result.requestedUs == RECOVERY_BUDGET_US);
+            assert(result.discarded == 0);
             if (service != Service::BEFORE) {
                 assert(result.outcome == Rtu::RecoveryOutcome::EXPIRED && result.reason == Rtu::Reason::REQUEST_DEADLINE);
                 pump(2000);
                 const auto& c = *view(id).velocityContext;
                 assert(!view(id).pending && c.outcome == ActionOutcome::TRANSPORT_ERROR && c.needsStop);
                 assert(c.stop.execution == ActionExecution::NOT_TRANSMITTED && !c.stop.writeEvidence.txAccepted);
+                assert(c.failureEvidence.transportDetail == static_cast<int32_t>(Rtu::Reason::NO_RESPONSE));
+                assert(c.completion == ActionCompletion::NOT_OBSERVED && c.stopDueUs == due && c.deadlineUs == deadline);
                 assert(axisReserved(*app, 1) && app->owner.needsRecovery() && hardware.writes == writes);
+                pump(2000); assert(hardware.writes == writes);
                 continue;
             }
             assert(result.outcome == Rtu::RecoveryOutcome::RECOVERED);
@@ -687,6 +694,8 @@ void lateFailedPollStopAfterFullRecovery() {
         const auto& c = *view(id).velocityContext;
         assert(!view(id).pending && c.outcome == ActionOutcome::TRANSPORT_ERROR && c.runningObserved);
         assert(c.stop.execution == ActionExecution::ACKNOWLEDGED && c.completion == ActionCompletion::OBSERVED);
+        assert(c.failureEvidence.transportDetail == static_cast<int32_t>(Rtu::Reason::NO_RESPONSE));
+        assert(c.deadlineUs == deadline);
         assert(!c.needsStop && !axisReserved(*app, 1) && c.stopDueUs == due);
         const auto settled = hardware.writes; pump(2000); assert(hardware.writes == settled);
     }
@@ -1432,7 +1441,7 @@ void jogSetter() {
     auto status = setJogParameters(60, 100, 100, id);
     assert(!status && status.detail == static_cast<int32_t>(Probe::Action::UNAVAILABLE) && id == 77 && hardware.writes == writes);
     Probe::SettingsRefusal r; assert(copySettingsRefusal(r) && !std::strcmp(r.reason, "velocity_read_required"));
-    velocitySnapshot(120, 100, 100); writes = hardware.writes;
+    const auto original = velocitySnapshot(120, 250, 400); writes = hardware.writes;
     status = setJogParameters(61, 100, 100, id);
     assert(!status && status.detail == static_cast<int32_t>(Probe::Action::INVALID) && refusedFor("outside_velocity_limits"));
     assert(!setJogParameters(-61, 100, 100, id) && !setJogParameters(0, 100, 100, id) && !setJogParameters(60, 2001, 100, id));
@@ -1442,8 +1451,17 @@ void jogSetter() {
     assert(hardware.writes == writes + 1 && hardware.tx == crc({1, 16, 0, 0x1D, 0, 3, 6, 0xFF, 0xC4, 1, 0x2C, 1, 0xF4}));
     serveRestore(id, registers(1, {0xFFC4, 300, 500}));
     auto v = restoreView(id);
-    assert(!v.pending && v.ok && v.kind == Probe::ParameterWriteKind::VELOCITY_SET && v.readback[0] == 0xFFC4 && !axisReserved(*app, 1));
+    assert(!v.pending && v.ok && v.kind == Probe::ParameterWriteKind::VELOCITY_SET && v.snapshotId == original);
+    assert(v.readback[0] == 0xFFC4 && v.readback[1] == 300 && v.readback[2] == 500 && !axisReserved(*app, 1));
     assert(hardware.writes == writes + 2 && !app->velocityParameters.operationId); // The write expired the read.
+    restoreReads(); writes = hardware.writes;
+    assert(restoreVelocityParameters(original, id));
+    serveRestore(id, VELOCITY_RESTORE_ACK);
+    assert(hardware.tx == crc({1, 16, 0, 0x1D, 0, 3, 6, 0, 120, 0, 250, 1, 0x90}));
+    serveRestore(id, registers(1, {120, 250, 400}));
+    v = restoreView(id);
+    assert(v.ok && v.readback[0] == 120 && v.readback[1] == 250 && v.readback[2] == 400);
+    assert(hardware.writes == writes + 2 && hardware.tx == crc({1, 3, 0, 0x1D, 0, 3}));
     // Audit F1: raised limits are serial-only; the setter keeps the legacy speed while raised.
     restoreReads(); velocitySnapshot(120, 100, 100);
     static const Probe::VelocityCell promoted[] = {cellOf(120)};
@@ -1533,6 +1551,42 @@ void jogSetterPriorRead() {
     assert(app->velocityParameters.configurationGeneration == app->axis.generation && jogReadRequired(30));
     velocitySnapshot(120, 100, 100); jogSetWritten(30);
 }
+
+void jogSetterFailureNeedsFreshRead() {
+    for (bool loseReply : {false, true}) {
+        fresh(); restoreReads(); const auto source = velocitySnapshot(120, 250, 400);
+        const auto writes = hardware.writes;
+        uint32_t id = 0;
+        assert(setJogParameters(-30, 300, 500, id));
+        if (loseReply) {
+            for (unsigned i = 0; i < 25000 && !app->owner.txAccepted(app->parameterWrite.request); ++i) step();
+            for (unsigned i = 0; i < 200000 && restoreView(id).pending; ++i) step();
+        } else {
+            serveRestore(id, VELOCITY_RESTORE_ACK);
+            serveRestore(id, registers(1, {0xFFE2, 300, 499}));
+        }
+        const auto v = restoreView(id);
+        assert(!v.pending && !v.ok && v.snapshotId == source && v.unsettled == loseReply);
+        assert(v.execution == (loseReply ? ActionExecution::UNKNOWN : ActionExecution::ACKNOWLEDGED));
+        if (!loseReply) assert(v.readbackKnown && !std::strcmp(v.error, "readback_mismatch"));
+        assert(hardware.writes == writes + (loseReply ? 1 : 2));
+        const auto settledWrites = hardware.writes;
+        uint32_t refused = 77;
+        assert(!setJogParameters(-30, 300, 500, refused) && refused == 77);
+        if (loseReply) assert(!restoreVelocityParameters(source, refused) && refused == 77);
+        pump(2000); assert(hardware.writes == settledWrites);
+        if (loseReply) {
+            uint32_t recovery = 0; assert(recover(app, 0, recovery) == Probe::Action::OK);
+            for (unsigned i = 0; i < 25000 && view(recovery).pending; ++i) step();
+            assert(view(recovery).recoveryResult.outcome == Rtu::RecoveryOutcome::RECOVERED);
+        }
+        restoreReads();
+        assert(!setJogParameters(-30, 300, 500, refused) && refused == 77);
+        velocitySnapshot(0xFFE2, 300, 499); // The checked words settle the previous write.
+        assert(!app->parameterWrite.view.unsettled);
+        jogSetWritten(30);
+    }
+}
 // Wired bench 14 audit F7: a JOG input (9) with its CONFIGURE record still
 // refuses while it reads active or its I/O read is stale. Zero frames.
 void jogSetterInputRefusals() {
@@ -1591,5 +1645,6 @@ int main(int argc, char** argv) {
     jogSetter();
     velocityCellRunToTerminal();
     jogSetterPriorRead();
+    jogSetterFailureNeedsFreshRead();
     jogSetterInputRefusals();
 }

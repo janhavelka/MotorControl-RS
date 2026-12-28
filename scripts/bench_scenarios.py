@@ -2856,10 +2856,16 @@ def _stop_restore(console, live, run, plan, timeout, owner=None, *, velocity_lay
     # Alarm trials inherit the tuning stop and action guards.
     action_trial = isinstance(live, (bench_stop.Live, bench_tuning.Live))
     limits = isinstance(live, bench_lim.Live)
+    pv6 = live.pv6 if velocity_layout else None
     pins = live.snapshots.get('original_profiles') if isinstance(live, (bench_starts.Live, bench_stop.Live)) else None
     if (action_trial or velocity_layout or pins) and live.stop_unconfirmed:
         raise probe.BenchError('unconfirmed stop during trial; no replay or restoration writes')
-    if pins or limits:
+    if pv6:
+        if not (pv6.get('cleanup') or {}).get('ready'):
+            raise probe.BenchError('PV6 cleanup unconfirmed; restoration withheld')
+        if pv6.get('restore_started'):
+            raise probe.BenchError('PV6 restoration already attempted')
+    elif pins or limits:
         bench_group.cleanup_stops(live)
     else:
         failed = []
@@ -2879,6 +2885,8 @@ def _stop_restore(console, live, run, plan, timeout, owner=None, *, velocity_lay
     if velocity_layout and (live.start_speed_state == 'uncertain' or live.pending_write):
         raise probe.BenchError('unconfirmed velocity setting; no replay or restoration writes')
     for address in addresses:
+        if pv6:
+            break  # PV6 already checked stable standstill on every drive.
         if action_trial or velocity_layout:
             state = records.enabled_idle(live, address, enable_if_released=action_trial)
             if limits and _state_summary(state)['raw_inputs'] != 0:
@@ -2900,14 +2908,18 @@ def _stop_restore(console, live, run, plan, timeout, owner=None, *, velocity_lay
         if summary['released']:
             console.command('enable', address=address, timeout_s=timeout)
             time.sleep(1.1)
-    if velocity_layout:
+    if pv6:
+        pv6['restore_started'] = True
+        if pv6.get('group_requested'):
+            checked(console, 'group-clear', timeout_s=timeout)
+    elif velocity_layout:
         checked(console, 'velocity-limits', host_args=('reset',), timeout_s=timeout)
         bench_velocity.restore_layout(live)
     pin = live.snapshots.get('action_profile')
     run.hold_selection = action_trial or velocity_layout or bool(pin) or bool(pins)
     if pins or limits:
         checked(console, 'motion-profile', host_args=('forget',), timeout_s=timeout)
-    elif pin or not isinstance(live, bench_tuning.Live):
+    elif not pv6 and (pin or not isinstance(live, bench_tuning.Live)):
         console.command('motion-profile', host_args=('forget',), timeout_s=timeout)
     snapshots = {k: v for k, v in live.snapshots.items() if k in ('home', 'velocity')}
     plan = snapshot_steps_first(plan)
@@ -2920,7 +2932,16 @@ def _stop_restore(console, live, run, plan, timeout, owner=None, *, velocity_lay
     if isinstance(live, bench_lim.Live) and live.pending_setting:
         plan['steps'] = [dict(s, verify_only=True) if s['drive'] == live.address and
                          (s['key'], s['target']) == live.pending_setting else s for s in plan['steps']]
-    results = records.restore(console, plan, timeout_s=timeout, snapshots=snapshots, binding=binding) if plan['steps'] else []
+    if pv6:
+        results = []
+        for address in addresses:
+            steps = [s for s in plan['steps'] if s['drive'] == address]
+            restored = records.restore(console, dict(plan, steps=steps), timeout_s=timeout)
+            results.extend(restored)
+            if any(not entry['restored'] or entry['uncertain'] for entry in restored):
+                break  # Keep selection on the drive whose restoration failed.
+    else:
+        results = records.restore(console, plan, timeout_s=timeout, snapshots=snapshots, binding=binding) if plan['steps'] else []
     owner = records.FIXTURE['y0_owner'] if owner is None else owner
     for result in results:
         if result['key'] == 'profile.start-speed-relation':
@@ -3476,6 +3497,10 @@ def _velocity(console, args, record, run, baseline):
     """Wired bench 14: velocity limits, JOG, speed inputs, PV records, phase C cells (bench_velocity.py)."""
     timeout = args.timeout
     scenario = run.scenario
+    if all(bench_velocity.CASES[c]['kind'] == 'not-run' for c in args.cases):
+        for cid in args.cases:
+            bench_velocity.case_verdicts(run, cid, {}, None)
+        return
     _preflight(console, run, timeout)
     declarations = records.check_declarations(console, timeout_s=timeout)
     before = {a: records.read_drive(console, a, ('io', 'state', 'config'), select=False, timeout_s=timeout)
@@ -3513,6 +3538,9 @@ def _velocity(console, args, record, run, baseline):
         detail.setdefault('error', str(caught))
         detail.setdefault('cases', getattr(live, 'partial', {}))
     finally:
+        if live.pv6 is not None:
+            detail.setdefault('cases', {})['PV6'] = {'trials': [live.pv6]}
+            run.hold_selection = True
         if live.start_speed_state == 'uncertain':
             run.hold_selection = True
             run.deviations.append('V1 write and position qualification unconfirmed; no further setting writes')
@@ -3521,9 +3549,10 @@ def _velocity(console, args, record, run, baseline):
                 if 'V1' in args.cases:
                     plan = bench_velocity.v1_cleanup(live, plan)
                     detail['start_speed_state_before_cleanup'] = live.start_speed_state
-                detail['restoration'] = _stop_restore(console, live, run, plan, timeout, owner=args.address,
-                                                      velocity_layout=True)
-                for entry in detail['restoration']:
+                if list(args.cases) != ['PV6'] or (live.pv6 or {}).get('setup_attempted'):
+                    detail['restoration'] = _stop_restore(console, live, run, plan, timeout, owner=args.address,
+                                                          velocity_layout=True)
+                for entry in detail.get('restoration', []):
                     if entry['key'] == 'profile.start-speed-relation' and not entry['restored']:
                         run.hold_selection = True
                         run.deviations.append('V1 start-speed relation not restored: %s' % entry['reason'])
@@ -3991,6 +4020,9 @@ def run_folder(args, *, port_opener=None, check_board=None):
                      indent=1, default=str), flush=True)
     if args.plan_only:
         return 0
+    if args.scenario == 'velocity-jog-pv' and all(bench_velocity.CASES[c]['kind'] == 'not-run' for c in args.cases):
+        raise probe.BenchError('velocity cases refused before opening the port: ' +
+                               '; '.join(bench_velocity.CASES[c]['reason'] for c in args.cases))
     for refusal in plan['restoration_plan'].get('refused', []):
         if refusal.get('key') in ('position_relation', 'mode_1'):
             raise probe.BenchError('drive %d refused before opening the port: %s' %

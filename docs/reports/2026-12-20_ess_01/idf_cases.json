@@ -8327,7 +8327,7 @@
    "exclusion": "Need separate bounded comparison of switch time, speed, following error and stop for rising-edge"
   },
   "io_settings_write:InputFunction.POSITION_MOVE#A11e": {
-   "exclusion": "Need separate bounded comparison of switch time, speed, following error and stop for A11e"
+   "exclusion": "Earlier exact +100 checks failed. Internal command position or following error at the switch is missing"
   },
   "velocity_start:velocity#J3n": {
    "case": "velocity-jog-pv J3n"
@@ -8657,34 +8657,34 @@
    "exclusion": "Need word order and signed pair after restart"
   },
   "velocity_start:velocity#J4": {
-   "exclusion": "Runner lacks safe ownership of every output and start for simultaneous JOG precedence"
+   "exclusion": "G0 runner excludes competing JOG and limit inputs without owned overlap and an independent stop"
   },
   "io_settings_write:InputFunction.PV_TRIGGER#PV2": {
-   "exclusion": "Runner lacks safe ownership of every output and start for live selector change"
+   "exclusion": "G0 runner excludes a live selector change without an interlock for the running member"
   },
   "io_settings_write:InputFunction.PV_TRIGGER#PV3": {
-   "exclusion": "Runner lacks safe ownership of every output and start for second edge after disarm"
+   "exclusion": "First edges and session release have evidence. An unarmed second edge lacks a named PV start member and independent stop ownership"
   },
   "io_settings_write:InputFunction.PV_TRIGGER#PV5": {
-   "exclusion": "No mixed arm can pass both mode guards. Need independent stop ownership and overlap interlock before a second trigger"
+   "exclusion": "G0 arm refuses both modes before TX or ON. Mixed PT/PV needs edge mode, independent stop ownership and a second trigger interlock"
   },
   "velocity_start:velocity#wb18-F2-normal-before": {
-   "exclusion": "Need recovery-ready sample before deadline (1 us boundary), observe normal stop without replay"
+   "exclusion": "G0 recovered 1 us before expiry with one checked stop. No matching image measurement"
   },
   "velocity_start:velocity#wb18-F2-normal-at": {
-   "exclusion": "Need recovery-ready sample at deadline (1 us boundary), observe normal stop without replay"
+   "exclusion": "G0 expired at equality with the stop unsent and still owed. No matching image measurement"
   },
   "velocity_start:velocity#wb18-F2-normal-after": {
-   "exclusion": "Need recovery-ready sample after deadline (1 us boundary), observe normal stop without replay"
+   "exclusion": "G0 expired 1 us after deadline with the stop unsent and still owed. No matching image measurement"
   },
   "velocity_start:velocity#wb18-F2-fast-before": {
-   "exclusion": "Need recovery-ready sample before deadline (1 us boundary), observe fast stop without replay"
+   "exclusion": "G0 recovered 1 us before expiry with one checked stop. No matching image measurement"
   },
   "velocity_start:velocity#wb18-F2-fast-at": {
-   "exclusion": "Need recovery-ready sample at deadline (1 us boundary), observe fast stop without replay"
+   "exclusion": "G0 expired at equality with the stop unsent and still owed. No matching image measurement"
   },
   "velocity_start:velocity#wb18-F2-fast-after": {
-   "exclusion": "Need recovery-ready sample after deadline (1 us boundary), observe fast stop without replay"
+   "exclusion": "G0 expired 1 us after deadline with the stop unsent and still owed. No matching image measurement"
   },
   "save_parameters:AUXILIARY_COMMAND#C1": {
    "exclusion": "Drive 2 lost unsaved 38400 at restart. Require owner power access and a verified return before another unsaved trial"

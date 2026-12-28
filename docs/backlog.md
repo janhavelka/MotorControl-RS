@@ -362,7 +362,8 @@ readiness and six-word profile restoration, including aborts.
   positive-limit stop (L1), once with an intervening serial stop.
   Repeats passed. Check direction, negative limits, a stationary press,
   JOG and speed inputs separately. The mechanism and what clears it
-  remain unknown.
+  remain unknown. The [stage 07 host regression](reports/2026-12-28_ess_07.md#pv6-cleanup)
+  covers the separate stop replay and premature layout restoration defects.
 - **Other transitions.** Keep J4 precedence, PV2 held selector changes,
   PV3 second edge after disarm, PV5 mixed method and the first R5
   no-start after a dead-man stop open. R5 has no established link to

@@ -327,6 +327,18 @@ ramp words 0..2000, no input 8-10 active and CONFIGURE facts with triggers
 inhibited for them. `arm velocity xN` starts the stored JOG words through
 functions 8, 9 or 10 ([input-started motion](ess_input_start.md)); the level
 lasts the trigger width (at most 5000 ms).
+Function 8 follows the signed speed. Functions 9 and 10 use its magnitude
+in the positive and negative directions respectively.
+
+The standalone firmware caller takes a checked `velocity read` on the
+selected binding before calling `setJogParameters`. It keeps that read's ID
+for `restoreVelocityParameters` and verifies the retained result of each
+operation. Each operation writes FC10 `0x001D/3` and checks all three words
+by FC03. The host checks binding, serial generation, fresh state and input
+ownership. After an unknown write, a fresh checked read of the same drive's
+window is required before reuse. `prepareVelocity` includes a write to
+`0x0027` to start the run. The installed library exposes the checked read and
+frame codecs for firmware with its own owner. See the [stage 07 checks](reports/2026-12-28_ess_07.md).
 
 Measured on `0x4EEA`/`0x0029`, 19 November 2026, free shafts:
 
@@ -356,6 +368,8 @@ sampled words and speeds (drives 1 and 2, [16 December 2026](reports/2026-12-16_
 `0x0021` on 15 December, [camera campaign](reports/2026-12-15_camera_campaign.md)).
 Measured: word 100 gave 84-165 ms (near the camera's time resolution), 500
 gave 440-562 ms, 1000 gave 920-1035 ms and 2000 gave 1880-2005 ms.
+At 3000 rpm the camera aliased. The corresponding cells have drive-reported
+measurements only. They are outside the default envelope.
 JOG and PV results are in the [input-start](ess_input_start.md) and [segments](ess_segments.md#pv-arm-wired-bench-14)
 guides.
 

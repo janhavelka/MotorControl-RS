@@ -6,7 +6,8 @@ The [findings and qualification backlog](backlog.md) records the current
 bench state, software defects and evidence needed to close each issue.
 The [ESS driver plan](prompts/ess_driver/README.md#status) assigns the work.
 Use the [AgentCore handoff](prompts/ess_driver/README.md#agentcore-handoff).
-Resume 07 offline and complete 19–21 before selecting 12. The
+Finish the [07 review](reports/2026-12-28_ess_07.md) and complete 19, 20
+and 21 in that order before selecting 12. The
 [stage 09 record](reports/2026-12-27_ess_09.md) carries forward the route,
 SAVE and restart limits. The [preparation review](reports/2026-12-27_ess_prompt_review.md)
 maps open software work to later hardware checks. The
