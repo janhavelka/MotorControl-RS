@@ -13,6 +13,10 @@ maps cases to their evidence. Earlier records are in the [archive](../archive/RE
 
 ## December 2026
 
+### 28 December
+
+- [ESS driver 10 · RTU framing, failures and discovery](2026-12-28_ess_10.md)
+
 ### 27 December
 
 - [ESS drivers 17 and 18, endurance cleanup and restart evidence audit](2026-12-27_ess_17_18_audit.md)

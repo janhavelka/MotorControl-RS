@@ -45211,7 +45211,7 @@
    ],
    "fixture": "ESP32-S3 arduino 1.2.0 / ESS23-RS20 0x4EEA / 115200 8N1 / shared X0-X3 / inverted aux1 on drive 4 Y0",
    "level": "drive-reported",
-   "verdict": "NOT_RUN",
+   "verdict": "PASS",
    "exclusion": null,
    "reason": null,
    "variant": "bounded_discovery:DRIVER_MODEL",
@@ -45219,7 +45219,10 @@
    "firmware": "0x0029",
    "step": "Check last silent address and restore the active tuple",
    "software": "IMPLEMENTED",
-   "owner": "10"
+   "owner": "10",
+   "date": "2026-12-28",
+   "record": "docs/reports/2026-12-28_ess_10_records.json#ess10-d2-active-tuple",
+   "trial": "ess10-d2-active-tuple"
   },
   {
    "id": "bounded_discovery",
@@ -45234,7 +45237,7 @@
    ],
    "fixture": "ESP32-S3 arduino 1.2.0 / ESS23-RS20 0x4EEA / 115200 8N1 / shared X0-X3 / inverted aux1 on drive 4 Y0",
    "level": "drive-reported",
-   "verdict": "NOT_RUN",
+   "verdict": "PASS",
    "exclusion": null,
    "reason": null,
    "variant": "bounded_discovery:discover",
@@ -45242,7 +45245,10 @@
    "firmware": "0x0029",
    "step": "Check last silent address and restore the active tuple",
    "software": "IMPLEMENTED",
-   "owner": "10"
+   "owner": "10",
+   "date": "2026-12-28",
+   "record": "docs/reports/2026-12-28_ess_10_records.json#ess10-d2-active-tuple",
+   "trial": "ess10-d2-active-tuple"
   },
   {
    "id": "position_profile_read",
@@ -54692,7 +54698,7 @@
    ],
    "fixture": "ESP32-S3 arduino 1.2.0 / ESS23-RS20 0x4EEA / 115200 8N1 / shared X0-X3 / inverted aux1 on drive 4 Y0",
    "level": "drive-reported",
-   "verdict": "NOT_RUN",
+   "verdict": "PASS",
    "exclusion": null,
    "reason": null,
    "variant": "bounded_discovery:discover#D3",
@@ -54700,7 +54706,10 @@
    "firmware": "0x0029",
    "step": "Stop scan at silent address 3 and restore tuple",
    "software": "IMPLEMENTED",
-   "owner": "10"
+   "owner": "10",
+   "date": "2026-12-28",
+   "record": "docs/reports/2026-12-28_ess_10_records.json#ess10-d3-active-tuple",
+   "trial": "ess10-d3-active-tuple"
   },
   {
    "id": "bounded_discovery",
@@ -63486,7 +63495,7 @@
   "communication_setting": "NOT_RUN",
   "save_parameters": "PARTIAL",
   "restore_factory": "NOT_RUN",
-  "bounded_discovery": "NOT_RUN",
+  "bounded_discovery": "PARTIAL",
   "position_profile_read": "PASS",
   "position_profile_restore": "PASS",
   "position_profile_candidate_staging": "PARTIAL",

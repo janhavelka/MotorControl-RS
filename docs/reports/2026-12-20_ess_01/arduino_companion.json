@@ -9839,5 +9839,34 @@
   "level": "read back",
   "firmware": "0x0029",
   "record": "docs/reports/2026-12-27_ess_09_records.json#ess09-s0-drive1"
+ },
+ "ess10-d2-active-tuple": {
+  "keys": [
+   "bounded_discovery:DRIVER_MODEL",
+   "bounded_discovery:discover"
+  ],
+  "date": "2026-12-28",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "bench_multi D2",
+  "step": "Check last silent address and restore the active tuple",
+  "drive": 1,
+  "level": "drive-reported",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-28_ess_10_records.json#ess10-d2-active-tuple"
+ },
+ "ess10-d3-active-tuple": {
+  "keys": [
+   "bounded_discovery:discover#D3"
+  ],
+  "date": "2026-12-28",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "bench_multi D3",
+  "step": "Stop scan at silent address 3 and restore tuple",
+  "drive": 1,
+  "level": "drive-reported",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-28_ess_10_records.json#ess10-d3-active-tuple"
  }
 }

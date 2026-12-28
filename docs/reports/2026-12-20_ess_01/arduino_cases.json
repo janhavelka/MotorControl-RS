@@ -10366,10 +10366,22 @@
    "exclusion": "Need owner restart and verified route back for persistence begin factory-restore. Compare saved and active tuples separately"
   },
   "bounded_discovery:DRIVER_MODEL": {
-   "case": "bench_multi D2"
+   "case": "bench_multi D2",
+   "trials": {
+    "ess10-d2-active-tuple": {
+     "date": "2026-12-28",
+     "record": "docs/reports/2026-12-28_ess_10_records.json#ess10-d2-active-tuple"
+    }
+   }
   },
   "bounded_discovery:discover": {
-   "case": "bench_multi D2"
+   "case": "bench_multi D2",
+   "trials": {
+    "ess10-d2-active-tuple": {
+     "date": "2026-12-28",
+     "record": "docs/reports/2026-12-28_ess_10_records.json#ess10-d2-active-tuple"
+    }
+   }
   },
   "position_profile_read:POSITION_START_SPEED": {
    "case": "B02",
@@ -12048,7 +12060,13 @@
    "case": "read exception 6"
   },
   "bounded_discovery:discover#D3": {
-   "case": "bench_multi D3"
+   "case": "bench_multi D3",
+   "trials": {
+    "ess10-d3-active-tuple": {
+     "date": "2026-12-28",
+     "record": "docs/reports/2026-12-28_ess_10_records.json#ess10-d3-active-tuple"
+    }
+   }
   },
   "bounded_discovery:discover#S3": {
    "exclusion": "Foreign tuples produced bus faults. Need an isolated segment before repeating the scan"
@@ -13700,6 +13718,7 @@
   "docs/reports/2026-12-26_ess_05_records.json": "f4709328f5f9847e7a4675f7c705545ed13a3c6ecda94b95f43cc3488c8d2aee",
   "docs/reports/2026-12-27_ess_13_records.json": "ad0e2482467d8fd2fa24289dc7989273276dedff35a86eaaf0addc2e059cfdcb",
   "docs/reports/2026-12-27_ess_14_records.json": "dfc9c8bf73990af7c371412b2348cc3bdd4d6cde4920d7003a3dfe7d13f37b7e",
-  "docs/reports/2026-12-27_ess_09_records.json": "43c73643a05ade8d5792261131fbaf1b6c1931d39be1a7fcda732642027a3649"
+  "docs/reports/2026-12-27_ess_09_records.json": "43c73643a05ade8d5792261131fbaf1b6c1931d39be1a7fcda732642027a3649",
+  "docs/reports/2026-12-28_ess_10_records.json": "786579a18fdafd4d0e5763ad3869d57a4736a732e8556687f358c84df70e687e"
  }
 }

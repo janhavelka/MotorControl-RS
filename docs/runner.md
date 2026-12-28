@@ -269,6 +269,20 @@ overwritten with an explicit counter. Snapshot access and name helpers have
 no transport effects. Counters saturate; `clearStats()` does not clear the
 result, buffers, trace or recovery interlock.
 
+On ESP32-S3, `stats.first_rx_error` retains one sampled UART error since
+statistics reset. It is null until a sample records parity (bit 2), frame
+(3), RX FIFO overflow (4) or break (7). The sample gives the local capture
+clock, preceding service gap, DE state, FIFO occupancy and queued capture
+count. It includes a discarded byte only when capture already consumed the
+sole FIFO byte. Earlier pending bytes become inaccessible through the
+normal adapter until recovery clears capture. Raw status and FIFO occupancy
+cannot attribute a flag to a character or identify a sender. The recovery
+interlock and the diagnostic sample have separate lifetimes.
+
+The passive observer uses bounded copies. Its overwrite, drop and output
+pressure counters measure the diagnostic path. Use the runner result and
+adapter counters for a transport failure. See the [stage 10 comparison](reports/2026-12-28_ess_10.md#adapter-and-observation).
+
 Measured with the configured native MinGW compiler and the installed
 ESP32-S3 Xtensa compiler; these are `sizeof` results, not stack peaks or
 whole-firmware RAM/flash usage:

@@ -10,6 +10,7 @@ sys.modules["serial"] = None  # CI runners have no pyserial.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import bench_multi as multi  # noqa: E402
 import bench_records as records  # noqa: E402
+from bench_session import verify_restoration  # noqa: E402
 
 
 def group_stop():
@@ -36,6 +37,27 @@ REFUSED = {"probe": "busy", "frames": 0, "restore": "recovery_required"}
 
 
 class DiscoveryBoundaryTests(unittest.TestCase):
+    def test_restoration_checks_address_tuple_and_one_explicit_recovery(self):
+        serial = {"baud": 115200, "format": "8N1"}
+        scan = {"original_tuple": serial, "original_target": [4, 4, 57], "restored": True}
+        host = {"active": serial, "active_known": True, "blocked": False, "configuring": False}
+        wiring = {"target": 4, "address": 4, "generation": 57}
+        recovered = {"ok": True, "outcome": "recovered"}
+        record = {"scan": scan, "after": {"host": host, "wiring": wiring}}
+        verify_restoration(record)
+        wiring["generation"] = 58
+        with self.assertRaisesRegex(multi.probe.BenchError, "restoration disagrees"):
+            verify_restoration(record)
+        record["scan_recovery"] = recovered
+        verify_restoration(record)
+        for field, value in (("generation", 57), ("generation", 59), ("address", 1), ("target", 1)):
+            after = {"host": host, "wiring": dict(wiring, **{field: value})}
+            with self.subTest(field=field, value=value), self.assertRaises(multi.probe.BenchError):
+                verify_restoration(dict(record, after=after))
+        after = {"host": dict(host, active={"baud": 38400, "format": "8N1"}), "wiring": wiring}
+        with self.assertRaises(multi.probe.BenchError):
+            verify_restoration(dict(record, after=after))
+
     def run_boundary(self, case, address=None, change=None):
         if case == "D2":
             end = ended()
@@ -49,7 +71,8 @@ class DiscoveryBoundaryTests(unittest.TestCase):
             if item["target"][1] == address:
                 item.update(change)
         restored = dict(end, phase=5, boundary_crossed=case == "D2", restored=True)
-        replies = {"probe": [{"result": "busy"}, {"outcome": "success"}] if case == "D2" else [{"outcome": "success"}],
+        probe_after = {"ok": True, "outcome": "success"}
+        replies = {"probe": [{"result": "busy"}, probe_after] if case == "D2" else [probe_after],
                    "discover": [{"result": "recovery_required"}, {"ok": True, "result": "accepted"},
                                 {"ok": True, "result": "accepted"}],
                    "recover": [{"ok": True, "outcome": "recovered"}]}
@@ -67,6 +90,7 @@ class DiscoveryBoundaryTests(unittest.TestCase):
         self.assertEqual(detail["restore"], "accepted")
         self.assertEqual(detail["finish"], "accepted")
         self.assertEqual(detail["probe_after"], "success")
+        self.assertEqual(detail["verdict"], "FAIL" if change else "PASS")
         self.assertEqual(detail["ended"]["settles"], 5 if case == "D2" else 0)
         self.assertEqual(detail["ended"]["silent"], multi.EXPECTED_SILENT if case == "D2" else [])
         if case == "D3":
@@ -110,6 +134,7 @@ class MultiTests(unittest.TestCase):
     def test_d2_requires_silence_boundary_and_refusals(self):
         self.assertEqual(multi.d2_problems(ended(), REFUSED, RESTORED), [])
         bad = [(ended(silent=[3, 5, 6, 7]), REFUSED, RESTORED),
+               (ended(requests=17), REFUSED, RESTORED),
                (ended(late_bytes=7, settle="late_bytes"), REFUSED, RESTORED),
                (ended(boundary_required=False), REFUSED, RESTORED),
                (ended(findings=[finding(1), finding(2), finding(4, known=False)]), REFUSED, RESTORED),
@@ -121,11 +146,13 @@ class MultiTests(unittest.TestCase):
                 self.assertTrue(multi.d2_problems(*args))
 
     def test_d3_keeps_todays_interlock(self):
-        end = ended(outcome=6, requests=5, silent=[], settles=0, boundary_required=False,
+        end = ended(outcome=6, requests=5, silent=[], settles=0, settle="none", boundary_required=False,
                     findings=[finding(1), finding(2), finding(3, outcome=5, known=False)])
         self.assertEqual(multi.d3_problems(end, {"restore": "recovery_required"}, dict(end, phase=5, restored=True)), [])
         self.assertTrue(multi.d3_problems(dict(end, silent=[3]), {"restore": "recovery_required"}, dict(end, phase=5, restored=True)))
         self.assertTrue(multi.d3_problems(end, {"restore": "accepted"}, dict(end, phase=5, restored=True)))
+        self.assertTrue(multi.d3_problems(dict(end, requests=6), {"restore": "recovery_required"},
+                                         dict(end, phase=5, restored=True)))
 
     def test_targets_errors_and_group_verdict(self):
         origins, start = {1: 100, 2: 200, 4: 300}, {1: 150, 2: 250, 4: 350}

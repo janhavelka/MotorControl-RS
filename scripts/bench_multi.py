@@ -149,6 +149,8 @@ def d2_problems(ended: dict, refusals: dict, restored: dict) -> list:
         problems.append("findings %s" % found)
     if ended["silent"] != EXPECTED_SILENT:
         problems.append("silent %s" % ended["silent"])
+    if ended["requests"] != 16:
+        problems.append("requests %s, expected 16" % ended["requests"])
     if (ended["settles"], ended["settle"], ended["late_bytes"]) != (len(EXPECTED_SILENT), "recovered", 0):
         problems.append("settles %s %s late %s" % (ended["settles"], ended["settle"], ended["late_bytes"]))
     if (ended["phase"], ended["outcome"], ended["boundary_required"], ended["boundary_crossed"], ended["restored"]) != \
@@ -174,6 +176,8 @@ def d3_problems(ended: dict, refusals: dict, restored: dict) -> list:
     if (ended["phase"], ended["outcome"], ended["silent"], ended["settles"]) != (4, 6, [], 0):
         problems.append("end phase %s outcome %s silent %s settles %s" % (
             ended["phase"], ended["outcome"], ended["silent"], ended["settles"]))
+    if (ended["requests"], ended["late_bytes"], ended["boundary_required"], ended["boundary_crossed"]) != (5, 0, False, False):
+        problems.append("unexpected request, late-byte or silence-boundary state")
     if refusals.get("restore") != "recovery_required":
         problems.append("restore before recover: %s" % refusals.get("restore"))
     if (restored["phase"], restored["restored"]) != (5, True):
@@ -360,8 +364,12 @@ def session(folder, live, work, *, debug=None):
         live.console = console
         work(console)
         if live.args.group in ("D2", "D3"):
-            record["scan"] = live.detail[live.args.group]["scan_restored"]
-        record["workload_verified"] = True
+            detail = live.detail[live.args.group]
+            record["scan"] = detail["scan_restored"]
+            record["scan_recovery"] = detail["recover"]
+            record["workload_verified"] = detail["verdict"] == "PASS"
+        else:
+            record["workload_verified"] = True
 
     return run_recorded(port=live.args.port, scenario="multi-drive", inputs={"group": live.args.group}, run=run,
                         address=1, timeout_s=live.timeout, firmware=live.args.firmware, refresh=False, debug=debug,
@@ -420,36 +428,41 @@ def boundary(live, scan_tokens, cid):
     """One scan, its end, the refusals before the operator boundary, recover, restore, finish."""
     before = frames(live)
     begun = live.checked("discover", host_args=scan_tokens)
-    ended = live.inspect()
     refusals = {}
+    detail = {"tokens": list(scan_tokens), "frames_before": before, "begin_result": begun.get("result"),
+              "refusals": refusals}
+    live.detail[cid] = detail
+    ended = live.inspect()
+    detail.update(scan_end=ended, ended=scan_summary(ended))
     if cid == "D2":
         mark = frames(live)
         refusals["probe"] = live.call("probe", address=4).get("result")
         refusals["frames"] = frames(live) - mark
     refusals["restore"] = live.call("discover", host_args=("restore",)).get("result")
     recovered = live.call("recover")
+    detail["recover"] = {k: recovered.get(k) for k in ("ok", "result", "outcome")}
     restore = live.call("discover", host_args=("restore",))
     for _ in range(40):
         if restore.get("ok") or restore.get("result") != "recovery_required":
             break
         time.sleep(0.05)
         restore = live.call("discover", host_args=("restore",))
+    detail.update(restore=restore.get("result"), restore_ok=restore.get("ok"))
     restored = live.inspect()
+    detail.update(scan_restored=restored, restored=scan_summary(restored))
     finished = live.call("discover", host_args=("finish",))
+    detail.update(finish=finished.get("result"), finish_ok=finished.get("ok"))
     after_probe = live.call("probe", address=1)
-    detail = {"tokens": list(scan_tokens), "frames_before": before, "begin_result": begun.get("result"),
-              "ended": scan_summary(ended), "refusals": refusals, "recover": {k: recovered.get(k) for k in ("ok", "result", "outcome")},
-              "restore": restore.get("result"), "restored": scan_summary(restored), "finish": finished.get("result"),
-              "probe_after": after_probe.get("outcome"), "scan_end": ended, "scan_restored": restored}
-    live.detail[cid] = detail
+    detail.update(probe_after=after_probe.get("outcome"), probe_after_ok=after_probe.get("ok"))
     problems = (d2_problems if cid == "D2" else d3_problems)(detail["ended"], refusals, detail["restored"])
     if not recovered.get("ok") or recovered.get("outcome") != "recovered":
         problems.append("recover %s" % (recovered.get("outcome") or recovered.get("result")))
     if not restore.get("ok"):
         problems.append("restore %s" % restore.get("result"))
-    if not finished.get("ok") or after_probe.get("outcome") != "success":
+    if not finished.get("ok") or not after_probe.get("ok") or after_probe.get("outcome") != "success":
         problems.append("finish %s, probe after %s" % (finished.get("result"), after_probe.get("outcome")))
-    live.run.verdict(cid, "drive-reported", "PASS" if not problems else "FAIL",
+    detail["verdict"] = "FAIL" if problems else "PASS"
+    live.run.verdict(cid, "drive-reported", detail["verdict"],
                      "; ".join(problems) or "findings %s, silent %s, settles %s" % (
                          [f["address"] for f in detail["ended"]["findings"]], detail["ended"]["silent"],
                          detail["ended"]["settles"]), ["multi.json"])
@@ -1114,6 +1127,9 @@ def main(argv=None):
     except (Exception, KeyboardInterrupt) as caught:
         error = caught
         run.deviations.append("run stopped: %s" % caught)
+        if args.group in ("D2", "D3") and live.detail.get(args.group, {}).get("verdict") == "PASS":
+            run.verdict(args.group, "drive-reported", "FAIL", "scan passed but session failed: %s" % caught,
+                        ["multi.json", "summary.json"])
     folder.write_json("multi.json", {"group": args.group, "detail": live.detail, "events": live.events[-800:],
                                      "samples": live.samples[-2000:], "error": str(error) if error else None})
     for name in ("baseline_before.json", "ending_reads.json"):

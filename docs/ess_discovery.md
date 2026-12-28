@@ -137,6 +137,14 @@ Logical target/configuration generations are separate from transient host
 selection; historical evidence keeps its original context. Explicit recovery
 still invalidates logical confidence.
 
+The wired bench grader requires consistent model and active-node refinement
+for every expected responder. It retains the ambiguity flag along with probe,
+silence and restoration evidence. One explicit successful recovery advances
+the binding generation by one. The historical scan keeps its original
+generation. The session verifies the current one and checks the original
+target, address and host tuple independently.
+See the [stage 10 controls](reports/2026-12-28_ess_10.md#g1-discovery-controls).
+
 `inspect` is non-consuming. One terminal scan remains until `finish` releases its
 retention, then the next BEGIN may replace it. Generic transaction `result/release`
 remain for ordinary transactions; scan evidence uses `discover inspect/finish`.

@@ -1,0 +1,37 @@
+{
+ "ess10-d2-active-tuple": {
+  "source": "build/bench/2026-12-28_wb19_ess10_d2/multi.json",
+  "observed": "Responders 1, 2 and 4 had matching model and active-node refinement. Five silent addresses settled with zero late bytes. The single recover advanced generation 57 to 58. The original host summary failed its generation check. The corrected offline replay verified restoration from the same raw record and ending reads. This is drive-reported credit only. No second scan.",
+  "result": {
+   "keys": [
+    "bounded_discovery:DRIVER_MODEL",
+    "bounded_discovery:discover"
+   ],
+   "date": "2026-12-28",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "bench_multi D2",
+   "step": "Check last silent address and restore the active tuple",
+   "drive": 1,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "ess10-d3-active-tuple": {
+  "source": "build/bench/2026-12-28_wb19_ess10_d3/multi.json",
+  "observed": "Responders 1 and 2 had matching model and active-node refinement. The default scan ended at silent address 3 after five requests and zero settles. Explicit recovery, restore, finish and the new active-tuple probe succeeded. Ending reads confirmed all three drives stopped, enabled and alarm-free.",
+  "result": {
+   "keys": [
+    "bounded_discovery:discover#D3"
+   ],
+   "date": "2026-12-28",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "bench_multi D3",
+   "step": "Stop scan at silent address 3 and restore tuple",
+   "drive": 1,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ }
+}

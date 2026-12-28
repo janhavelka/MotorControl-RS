@@ -394,18 +394,26 @@ class ReviewedImages(unittest.TestCase):
                 actions.update("stop-inputs " + c for c in ("pulse", "held", "R1s", "R2a", "R2b", "R2d"))
                 actions.update(f"{action} / {start}" for action in ("enable after release", "Err5 clear")
                                for start in ("home", "velocity"))
-                history = {stage: set() for stage in ("release", "s02", "s03", "s04", "s05", "ess09", "s13", "s14")}
+                history = {stage: set() for stage in ("release", "s02", "s03", "s04", "s05", "ess09", "ess10", "s13", "s14")}
                 for name, item in self.companion.items():
                     stage = name.partition("-")[0]
                     history[stage if stage in history else "release"].add(item["case"])
                 self.assertEqual(history, {"release": release, "s02": interrupts | comparisons, "s03": actions,
-                                           "ess09": {"comm-persistence S0"}, "s13": {"L1"}, "s14": {"guard_check"},
+                                           "ess09": {"comm-persistence S0"}, "ess10": {"bench_multi D2", "bench_multi D3"},
+                                           "s13": {"L1"}, "s14": {"guard_check"},
                                            "s04": {"home 33 30 30 100 zero", "home restore SNAPSHOT_ID"},
                                            "s05": {"limits L1 L4", "limits L2", "limits L3", "limits L3 L4",
                                                    "limits L1 L2 L3 L4", "limits L5a", "limits S4", "home restore SNAPSHOT_ID"}})
                 s0 = self.companion["ess09-s0-drive1"]
                 self.assertEqual((s0["drive"], s0["level"], s0["verdict"]), (1, "read back", "PASS"))
                 self.assertEqual(s0["keys"], ["save_parameters:persistence begin save#S0"])
+                for case, keys in (
+                    ("d2", ["bounded_discovery:DRIVER_MODEL", "bounded_discovery:discover"]),
+                    ("d3", ["bounded_discovery:discover#D3"]),
+                ):
+                    scan = self.companion[f"ess10-{case}-active-tuple"]
+                    self.assertEqual((scan["drive"], scan["level"], scan["verdict"]), (1, "drive-reported", "PASS"))
+                    self.assertEqual(scan["keys"], keys)
                 l1 = self.companion["s13-L1-4-unavailable"]
                 self.assertEqual((l1["level"], l1["drive"], l1["verdict"]), ("local", 4, "REFUSED"))
                 for address in (1, 2, 4):

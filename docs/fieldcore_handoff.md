@@ -49,6 +49,25 @@ The standalone owner/application remains independent. Do not start it on the
 same UART beside FieldCore's owner, embed its CLI in the device module, replace
 sensor semantics globally or import FieldCore types into the installed core.
 
+### Standalone transport evidence
+
+The [stage 10 review](reports/2026-12-28_ess_10.md) checked current
+FieldCore-node `4a27885e` read-only. The owner accepts late delivery only
+with a qualified closure inside the deadline. The Arduino backend leaves
+closure unqualified. Qualify physical TX completion, DE release and RX
+watermarks on the selected backend before granting a reply that timing credit.
+
+The standalone uses full t3.5 for RTU admission and closure. Its ESS
+first-reply allowance applies only at 115200 on reviewed formats and at
+38400 8N1. Keep that device policy separate from the RTU timers.
+A passive copy can lose records while the actual transaction succeeds.
+An adapter RX error can lose bytes or timing even with a complete-looking
+trace. Preserve checked parser errors, transport loss and possible write
+execution separately. An explicit recovery drains the owner and invalidates
+the old binding generation. Check the original route with fresh reads
+before admitting new work. Maintain the consumer's independently prepared
+stop path.
+
 ## Library execution rules the adapter must preserve
 
 - Include the actual ESS headers (`Position.h`, `Actions.h`, `Reads.h`, and any

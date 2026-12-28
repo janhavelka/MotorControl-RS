@@ -55,6 +55,15 @@ requested operation. Follow the [session checklist](#starting-and-ending-a-test-
 
 ## Latest recorded image and settings
 
+On 28 December 2026 [stage 10 D2/D3](reports/2026-12-28_ess_10.md#g1-discovery-controls)
+used the retained Arduino 1.2.0 image (`8320447`). Each run checked 573
+baseline fields before scanning. At closure the three drives were enabled,
+stopped and alarm-free at the baseline 115200 8N1, positions 176468, 260231
+and −558. Outputs off, selection 4, COM13 closed and guards archived.
+D2's original host restoration check failed on the binding generation.
+Reconciled in place from the retained ending reads and one recovery.
+D3 passed with the corrected check. No motor writes. L1 remains gated.
+
 On 27 December 2026 [stage 09 S0](reports/2026-12-27_ess_09.md#g1-s0)
 read all 573 baseline fields on the retained Arduino 1.2.0 image
 (`8320447`). All matched. All three drives ended enabled, stopped

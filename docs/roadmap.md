@@ -29,8 +29,10 @@ tested both parent confirmations and the optional JOG witness offline.
 Carry the [17 and 18 audit](reports/2026-12-27_ess_17_18_audit.md)
 checks for per-case restoration into 12. Stage 09 verified endpoint
 changes during failed captures offline and checked baseline RAM on
-the retained Arduino image. Physical restart work stays deferred. Keep the
-discovery identity checks in 10 and L9 plan-only under 05.
+the retained Arduino image. Physical restart work stays deferred.
+[Stage 10](reports/2026-12-28_ess_10.md) supplies the discovery identity,
+recovery and timing controls to 11 and 12. Keep electrical timing and
+consumer adapter qualification separate. L9 remains plan-only under 05.
 
 Use the [stage 01 inventory](reports/2026-12-20_ess_01.md) for each image.
 The [drive 4 recovery](reports/2026-12-27_offline_followup.md#bench-recovery)

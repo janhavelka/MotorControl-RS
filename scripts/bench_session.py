@@ -53,9 +53,15 @@ def verify_restoration(record):
     host = record['after']['host']
     wiring = record['after']['wiring']
     target = [wiring['target'], wiring['address'], wiring['generation']]
+    expected = list(scan['original_target'])
+    recovery = record.get('scan_recovery') or {}
+    if recovery.get('ok') is True and recovery.get('outcome') == 'recovered':
+        # Explicit recovery invalidates the logical binding exactly once.
+        # The scan retains the original generation as historical evidence.
+        expected[2] += 1
     if (not scan['restored'] or not host['active_known'] or host['blocked'] or
             host['configuring'] or host['active'] != scan['original_tuple'] or
-            target != scan['original_target']):
+            target != expected):
         raise BenchError('scan restoration disagrees with actual host/selection; explicit repair required')
 
 

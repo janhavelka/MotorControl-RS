@@ -103,7 +103,7 @@ record that blocker. Continue independent cases with explicit exclusions.
 | 18 | Complete | [Restart evidence](../../reports/2026-12-27_ess_18.md) · [G0 audit](../../reports/2026-12-27_ess_17_18_audit.md) passed after fixes to partial captures and host evidence. Stage 09 retains G1 controls and the G3 restart deferral. |
 | 04 | Blocked | [26 December acceptance](../../reports/2026-12-26_ess_04.md) · COM13 access returned in 05. Fresh baseline, stop checks and H0/H7/H8/H9 still needed for 04. H10 refused. |
 | 09 | Complete | [Communication, SAVE and restart](../../reports/2026-12-27_ess_09.md#independent-review) · Both frontend simulations and G1 S0 passed. Host checks reject partial tables. Physical restart and factory cases remain deferred. |
-| 10 | Pending | Protocol and reference adapter limits |
+| 10 | Partial | [28 December transport and discovery](../../reports/2026-12-28_ess_10.md) · D2 drive evidence and offline restoration replay, D3 passed on the retained Arduino image. Fresh review pending. Electrical timing, unknown senders and consumer backend qualification remain open. |
 | 05 | Partial | [26 December terminals](../../reports/2026-12-26_ess_05.md) · [27 December recovery](../../reports/2026-12-27_offline_followup.md#bench-recovery) and S4 mode 0 passed. L1 refused before transmission. Require independent speed evidence and successful L1 before mode 1. |
 | 06 | Blocked | [PT records reviewed 27 December](../../reports/2026-12-26_ess_06.md) · Offline checks passed. Prove same-drive return restoration, abort cleanup and group readiness before live trials. |
 | 07 | Pending | PV, transitions and limit interactions |
