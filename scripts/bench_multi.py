@@ -491,17 +491,20 @@ def stale_members(reply: dict) -> list:
             if m.get("read_state") == "succeeded" and m.get("status") == "OK" and not m.get("state_known")]
 
 
-def group_state(live):
-    """Keep the original stale or failed read and end the case without retry."""
+def group_state(live, drives=DRIVES):
+    """Require checked positions for exactly the declared members."""
     reply = live.call("group-read-state", timeout_s=max(live.timeout, 10))
+    members = reply.get("members") or []
     if not reply.get("ok") and stale_members(reply):
         live.detail.setdefault("stale_reads", []).append({"after": live.detail.get("last_label"), "members": stale_members(reply),
                                                           "reply": reply})
-    if not reply.get("ok"):
+    if (reply.get("ok") is not True or [m["address"] for m in members] != list(drives)
+            or any(m.get("state_known") is not True or m.get("position_known") is not True for m in members)):
         live.snapshots.pop("member_relations", None)
-        raise probe.BenchError("group-read-state failed: %s" % [(m["address"], m.get("read_state"), m.get("state_known"))
-                                                                for m in reply.get("members", [])])
-    return reply, {m["address"]: signed_position(m["raw_position"]) for m in reply["members"]}
+        live.detail["failed_group_state"] = reply
+        raise probe.BenchError("group-read-state lacks checked positions for %s: %s" % (list(drives), [
+            (m["address"], m.get("read_state"), m.get("state_known"), m.get("position_known")) for m in members]))
+    return reply, {m["address"]: signed_position(m["raw_position"]) for m in members}
 
 
 def signed_position(raw: int) -> int:
@@ -580,7 +583,7 @@ def submit(live, intents, mode, label, *, stop=None):
     terminal = live.console.wait(handle, release=True)
     trial.update(terminal=terminal, ok=terminal.get("ok") is True, state=terminal.get("state"))
     check_settling(live, trial, DRIVES)
-    _, trial["end"] = group_state(live)
+    trial["end_read"], trial["end"] = group_state(live)
     if stop:
         trial["stop_problems"] = stopped_plan_problems(trial)
         if trial["stop_problems"]:
@@ -782,13 +785,13 @@ def selected_move(live, address, steps, *, stop_after=None):
     if stop_after and handle.accepted:
         time.sleep(stop_after)
         out["stop_attempted"] = True
-        stop = live.call("stop", stop_policy="fast", address=address)
+        stop = out["stop_terminal"] = live.call("stop", stop_policy="fast", address=address)
         out["stop"] = stop.get("outcome")
         if not probe.stop_observed(stop):
             out["stop_refused"] = stop.get("result") == "unavailable" and _refused_before_tx(stop)
             out["stop_problems"] = ["drive %d stop %s" % (address, out["stop"])]
             end_on_uncertain_stop(live, out["stop_problems"], pending=handle)
-    terminal = live.console.wait(handle, release=True)
+    terminal = out["terminal"] = live.console.wait(handle, release=True)
     out.update(outcome=terminal.get("outcome"), ok=terminal.get("ok"), execution=terminal.get("execution"),
                interrupted_by_stop=terminal.get("interrupted_by_stop"))
     check_settling(live, out, (address,))
@@ -802,9 +805,9 @@ def r1_group_move(live, address):
     joined = live.checked("group-set", host_args=(str(address),), timeout_s=max(live.timeout, 10))
     try:
         group.qualify(live, joined, (address,))
-        _, before = group_state(live)
+        start_read, before = group_state(live, (address,))
         group.check(live, (address,))
-        out = live.detail["last_trial"] = {"address": address}
+        out = live.detail["last_trial"] = {"address": address, "start_read": start_read}
         handle = live.console.begin("group-move", host_args=("relative", str(R1_GROUP), "steps", "native", str(RPM),
                                                              "configured", "start", "staged", "on-failure", "stop", "fast"),
                                     timeout_s=max(live.timeout, 20))
@@ -812,7 +815,7 @@ def r1_group_move(live, address):
         terminal = live.console.wait(handle, release=True)
         out.update(ok=terminal.get("ok"), state=terminal.get("state"), terminal=terminal)
         check_settling(live, out, (address,))
-        _, after = group_state(live)
+        out["end_read"], after = group_state(live, (address,))
     finally:
         live.checked("group-clear")
     out["travel"] = after[address] - before[address]

@@ -842,11 +842,23 @@ class EndpointErrorTests(unittest.TestCase):
     def test_group_read_positions_are_signed(self):
         """16 December camera run: drive 2 at -225624 (raw 4294741672) became an
         unsigned origin and every absolute plan was refused invalid."""
-        reply = {"ok": True, "members": [{"address": 1, "raw_position": 13513},
-                                         {"address": 2, "raw_position": 4294741672},
-                                         {"address": 4, "raw_position": 0x80000000}]}
+        reply = {"ok": True, "members": [dict(address=a, raw_position=p, state_known=True, position_known=True)
+                                         for a, p in ((1, 13513), (2, 4294741672), (4, 0x80000000))]}
         live = types.SimpleNamespace(call=lambda *a, **k: reply, timeout=5.0, detail={})
         self.assertEqual(multi.group_state(live)[1], {1: 13513, 2: -225624, 4: -(1 << 31)})
+
+    def test_group_read_cannot_use_an_unknown_position_or_another_address(self):
+        for last in (dict(address=4, position_known=False), dict(address=2, position_known=True)):
+            with self.subTest(last=last):
+                members = [dict(address=a, raw_position=100, state_known=True, position_known=True) for a in (1, 2)]
+                reply = {"ok": True, "members": [*members, dict(last, raw_position=0, state_known=True)]}
+                live = types.SimpleNamespace(call=mock.Mock(return_value=reply), timeout=5.0, detail={},
+                                             snapshots={"member_relations": {1: "old receipt"}})
+                with self.assertRaisesRegex(multi.probe.BenchError, "lacks checked positions"):
+                    multi.group_state(live)
+                live.call.assert_called_once()
+                self.assertEqual(live.detail["failed_group_state"], reply)
+                self.assertNotIn("member_relations", live.snapshots)
 
 
 class GroupAdmissionTests(unittest.TestCase):

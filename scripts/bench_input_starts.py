@@ -358,6 +358,8 @@ def start_verdicts(trials: list, members: list, tolerance: int = 0) -> dict:
     fails, open_, endpoint = [], [], []
     controller_open = []
     for t in trials:
+        if t.get("continued_motion"):
+            fails.append("trial %s: motion continued after the session; prepared stop sent" % t.get("index"))
         if t.get("refused"):
             open_.append("trial %s refused before the ON: %s" % (t.get("index"), t["refused"]))
             continue
@@ -365,8 +367,6 @@ def start_verdicts(trials: list, members: list, tolerance: int = 0) -> dict:
         if not a:
             open_.append("trial %s has no session result" % t.get("index"))
             continue
-        if t.get("continued_motion"):
-            fails.append("trial %s: motion continued after the session; prepared stop sent" % t.get("index"))
         if OWNER in members and a.get("d_us") is None:
             controller_open.append("trial %s: no Y0 running-on edge within 1 s of the ON" % t.get("index"))
         for address in members:
@@ -1026,6 +1026,8 @@ def armed_trial(live, form, value, width_ms, *, group=False, hook=None, limit_s=
             if moving:
                 trial["continued_motion"] = moving
             trial["after"] = {a: (stops.position(s) if s else None) for a, s in reads.items()}
+            if group:
+                trial["after_reads"] = reads
     return trial
 
 
@@ -1541,16 +1543,29 @@ def run_fixed_length(live, case):
 
 def run_group_start(live, case):
     trials = []
+    blocked = None
     for index in range(case["runs"]):
         value = case["steps"] if index % 2 == 0 else -case["steps"]
         trial = armed_trial(live, "absolute-by", value, case["width_ms"], group=True, poll_ms=case.get("poll_ms", 50))
         trial["index"] = index + 1
         trials.append(trial)
-        if trial.get("continued_motion"):
-            raise probe.BenchError("group motion continued after an input start; group stop fast sent; case ended")
-        if trial.get("refused"):
+        verdict, reason = start_verdicts([trial], DRIVES)["drive-reported"]
+        if verdict != "PASS":
+            blocked = reason
+        elif trial["finish"]["release"] is not True:
+            blocked = "shared start session release failed"
+        else:
+            for address in DRIVES:
+                sample = trial["after_reads"].get(address)
+                if (not sample or sample["address"] != address or sample["alarm"] != 0
+                        or sample["motion"] & (ALARM | RELEASED) or stops.moving(sample)
+                        or trial["after"][address] is None):
+                    blocked = "drive %d lacks a checked stopped read after the shared start" % address
+                    break
+        if blocked:
             break
-    return {"trials": trials, "summary": summarize_starts(trials), "poll_ms": case.get("poll_ms", 50)}
+    return {"trials": trials, "summary": summarize_starts(trials), "poll_ms": case.get("poll_ms", 50),
+            "continuation_blocked": blocked}
 
 
 def run_group_stop(live, case):
@@ -2371,8 +2386,9 @@ def case_verdicts(cid, detail, error, tolerance=0):
     if kind in ("start", "group-start"):
         out = start_verdicts(trials, DRIVES if kind == "group-start" else [OWNER], tolerance)
         runs = detail.get("runs", case["runs"])
-        if len(trials) < runs or error:
-            out = {lv: (v if v != "PASS" else "indeterminate", r or "%d of %d trials; %s" % (len(trials), runs, stopped_early))
+        if len(trials) < runs or error or detail.get("continuation_blocked"):
+            reason = stopped_early or detail.get("continuation_blocked")
+            out = {lv: (v if v != "PASS" else "indeterminate", r or "%d of %d trials; %s" % (len(trials), runs, reason))
                    for lv, (v, r) in out.items()}
         if case.get("poll_ms"):  # B1p: the achieved sample spacing per member beside the verdict.
             spacing = poll_spacing(detail.get("summary") or {}, case["poll_ms"])

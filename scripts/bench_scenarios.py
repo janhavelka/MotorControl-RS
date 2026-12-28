@@ -3918,8 +3918,9 @@ def _input_starts(console, args, record, run, baseline):
         live.view()
         for cid in args.cases:
             try:
-                detail['cases'][cid] = bench_starts.run_case(live, cid)
-                if live.group and any(t.get('refused') for t in detail['cases'][cid].get('trials', [])):
+                case_detail = detail['cases'][cid] = bench_starts.run_case(live, cid)
+                if case_detail.get('continuation_blocked') or (
+                        live.group and any(t.get('refused') for t in case_detail.get('trials', []))):
                     break
             except (Exception, KeyboardInterrupt) as caught:
                 errors[cid] = caught
