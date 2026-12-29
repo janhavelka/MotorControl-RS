@@ -1155,6 +1155,20 @@ def folder_plan(args, baseline):
     if name in ('stop-inputs', 'limits', 'switch', 'pt-segments', 'velocity-jog-pv', 'control-tuning',
                 'alarms-failures') or name in bench_starts.FAMILIES:
         drives = list(records.FIXTURE['input_drives'])
+    if (getattr(args, 'position_relation', None) is not None and
+            (name == 'outputs' and case in MOTION_CASES or name == 'switch' and args.cases == ['H13'])):
+        owner = records.FIXTURE['y0_owner']
+        reads = baseline['drives'][str(owner)]['reads']
+        config = dict(reads['config']['raw'])
+        if name == 'switch':
+            config['soft_limit_enable'] = 1
+        relation = args.position_relation
+        if (not position.matches(relation, owner, reads['motion-profile']['raw'][0], config,
+                                 reads['io']['raw'][1:5]) or relation['minimum_rpm'] > 60):
+            raise probe.BenchError('wrong return configuration, start word or minimum for drive 4')
+        facts[str(owner)].update(position_relation=relation, position_relation_required=True,
+                                 position_layout_change=name == 'switch')
+        commands.insert(1, 'verify drive 4 profile and qualify the exact start word before each position move')
     if name in ('stop-inputs', 'limits', 'switch', 'pt-segments', 'outputs', 'control-tuning') or name in bench_starts.FAMILIES:
         records.check_position_plan(bounds, baseline, write_list, facts)
     if name == 'alarms-failures' and any(bench_alarms.CASES[c]['kind'] in
@@ -3223,7 +3237,8 @@ def _limits_write_list(args):
                 {'drive': owner, 'key': 'homing.auxiliary', 'index': None, 'candidate': 7}]
         out += [{'drive': owner, 'key': key, 'index': None, 'candidate': None}
                 for key in records.SNAPSHOT_ROUTES['home']['keys']]
-        if 'soft' in kinds and not any(e['key'].startswith('profile.') for e in out):
+        if (set(args.cases).intersection(('S2', 'S3', 'S6', 'S7'))
+                and not any(e['key'].startswith('profile.') for e in out)):
             out += [{'drive': owner, 'key': key, 'index': None, 'candidate': None} for key in bench_lim.PROFILE_KEYS]
     return out
 

@@ -421,6 +421,7 @@ class Soak:
         self.relays = stress.RelayCounter(args.relay_used)
         self.counts, self.anomalies, self.health = {}, [], []
         self.completed, self.ended, self.active_s = 0, None, 0.0
+        self.interval_health_s = 0.0
         self.velocity_plans, self.pt_plans = {}, {}
         self.velocity_drives = set()  # Drives whose velocity words a case wrote (and restored at once).
         self.runners = {"starts": self.run_start, "group": self.run_group, "velocity": self.run_velocity,
@@ -809,7 +810,9 @@ class Soak:
             self.counts[name] = self.counts.get(name, 0) + 1
             self.trim()
             if self.completed % self.args.health_every == 0:
+                before_health = self.clock()
                 self.sample_health()
+                self.interval_health_s += self.clock() - before_health
         self.sample_health()
         expected = "duration" if self.args.cases is None else "case limit"
         return 0 if self.completed and self.ended == expected else 3
@@ -841,7 +844,7 @@ class Soak:
         return {"completed": self.completed, "counts": self.counts, "ended": self.ended, "anomalies": self.anomalies,
                 "relay_ops": self.relays.totals(), "health_samples": len(self.health), "seed": self.args.seed,
                 "case_limit": self.args.cases, "duration_s": self.args.duration, "cases": self.names,
-                "scope": "segment", "active_s": self.active_s,
+                "scope": "segment", "active_s": self.active_s, "interval_health_s": self.interval_health_s,
                 "duration_met": self.completed > 0 and self.active_s >= self.args.duration,
                 "host": self.host_snapshot()}
 

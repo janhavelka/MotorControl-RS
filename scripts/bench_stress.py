@@ -2114,8 +2114,10 @@ class Run:
                 self.finish_subdivision()
                 self.require_clean()
                 self.closing_case = False
+                gap = self.random.uniform(0.1, 1.2)
                 if hasattr(self, "out"):
                     row = dict(case=name, number=self.completed + 1, address=self.address,
+                               seconds=self.timer.monotonic() - begun, gap_s=gap,
                                position=self.positions[self.address], operations=self.operations,
                                stop=self.stops.get(self.address), subdivision=self.subdivision_pin,
                                profile=(self.profile_checks.get(self.address)
@@ -2165,7 +2167,7 @@ class Run:
                     self.abort()
                 self.summary()
                 return 3 if healthy else 5
-            self.console.pump(self.random.uniform(0.1, 1.2))
+            self.console.pump(gap)
             if self.completed // 100 != written:
                 written = self.completed // 100
                 self.sample_health()

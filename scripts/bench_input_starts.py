@@ -1865,11 +1865,12 @@ def pin_interrupt_profile(live, plan):
         # A successful stage inverse revokes the previous receipt.
         if live.snapshots.get("interrupt", {}).get("pending"):
             raise probe.BenchError("interrupt restore still pending")
-        proof = dict(evidence=bench_group.evidence(live, OWNER), checks=[])
+        proof = live.snapshots["position_relation"] = dict(evidence=bench_group.evidence(live, OWNER), checks=[])
         profile = position_evidence.qualify(live, OWNER, proof)
     else:
         profile = motion.profile_snapshot(live.console, "read", timeout_s=live.timeout)
-    start_word = live.detail["profiles"][OWNER]["words"][0] if guard else 30
+    start_word = (live.detail["profiles"][OWNER]["words"][0] if guard else
+                  proof["evidence"]["raw_word"] if proof else 30)
     words = [start_word, *map(int, stage["write"]["kwargs"]["host_args"][:5])]
     if (profile["address"] != OWNER or profile["original"] != words or profile["current"] != words
             or profile.get("restore_unsettled") or profile.get("write_execution_unknown")):

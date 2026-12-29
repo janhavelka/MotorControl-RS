@@ -111,6 +111,7 @@ PROFILE_REFUSALS = {
 }
 
 REFUSALS = {
+    **rehearsal.HOLDS,
     ("09", "R"): "No verified selected-to-group inverse. Do not reselect after a pending write.",
     ("11", "L4"): "bench_limits.prior_l1 admits drive 4 mode 1 only for S4 after three verified L1 trials.",
     ("11", "L5b"): "Function-7 input/start conflict.",
@@ -163,7 +164,7 @@ def case_inventory(profiles):
     for wired, script, registry in WIRED_REGISTRIES:
         filename = f"{script}.py"
         cases = registries(filename, registry)[registry]
-        extra = {"04": ("H01", "H02", "H06", "H09"), "11": ("L5b", "S5", "L9"),
+        extra = {"04": ("H01", "H02", "H04", "H05", "H06", "H08", "H09"), "11": ("L5b", "S5", "L9"),
                  "12": ("H10",), "13+21": ("P4", "P6", "P7"), "15": ("start-speed",),
                  "19": ("broadcast",)}.get(wired, ())
         for case in dict.fromkeys((*cases, *extra)):
@@ -185,8 +186,15 @@ def case_inventory(profiles):
             if case == "start-speed":
                 script, filename = "bench_records", "bench_records.py"
             add(f"ESS/wb{wired}/{case}", "ESS", case, f"scripts/{filename}", script, reason)
+    for case in ("S04", "S05", "S06", "S07", "S08", "S10", "S12"):
+        add(f"ESS/wb03/{case}", "ESS", case, "scripts/bench_scenarios.py", "bench_scenarios")
     for case in ("M01", "M05", "F01", "F02", "F04"):
         add(f"ESS/wb05/{case}", "ESS", case, "scripts/bench_scenarios.py", "bench_scenarios")
+    add("ESS/15/active-pair", "ESS", "active-pair", "docs/ess_pair_writes.md#stage-12-offline-plan-for-g2",
+        "bench_probe", member=1)
+    for key, route in rehearsal.ROUTES.items():
+        if route.owner == "phase":
+            add(key, route.profile, route.case, "scripts/bench_motion.py", "bench_motion", member=route.address)
     for key, route in rehearsal.VARIANTS.items():
         parent = key.rsplit("/", 1)[0]
         add(key, route.profile, route.case, rows[parent]["source"], rows[parent]["runner"], variant_of=parent)
@@ -211,6 +219,77 @@ def case_inventory(profiles):
     if missing := rehearsal.ROUTES.keys() - rows.keys():
         raise ValueError(f"routes missing from the case inventory: {sorted(missing)}")
     return rows
+
+
+def reviewed_cases(document):
+    table, sep, index = document.split("## Case crosswalk\n", 1)[1].partition("### Regression index\n")
+    pattern = r"^\| ([^|\n]+?) \| ([^|\n]+?) \| ([^|\n]+?) \|$"
+    rows = re.findall(pattern, table, re.M)[2:]
+    controls = re.findall(pattern, index.split("\n##", 1)[0], re.M)[2:]
+    expected = "01 02 03 04 05 06 07 08 09 10 11 13/14 15 16 17 18 LC57BK TL57".split()
+    if not sep or len(controls) != 22 or [name.split()[0] for name, _, _ in rows] != expected:
+        raise ValueError("unrecognized or incomplete stage 19 case crosswalk")
+    return dict(cases=[dict(cases=name, evidence=evidence, gates=gates) for name, evidence, gates in rows],
+                controls=[dict(requirement=name, implementation=owner, tests=tests) for name, owner, tests in controls])
+
+
+def earlier_wired(cases):
+    """Keep archived procedures distinct from the current commands that cover parts of them."""
+    links = {
+        "01/B01": "B01/1 B01/2 B01/4", "01/B02": "wb04/H06", "01/B03": "wb04/H09",
+        "01/B04": "stop-check/1 stop-check/2 stop-check/4",
+        "01/B07": "02/forward/relative-positive 02/stop-normal/relative-positive 02/stop-fast/relative-positive",
+        "01/B08": "wb19/G1 wb19/G2", "01/B09": "wb04/H01", "01/B10": "wb04/H02",
+        "01/B12": "B01/1 wb04/H06 wb04/H01", "02/W08": "wb04/H02", "02/W09": "wb04/H06",
+        "03/S02": "wb15/start-speed", "03/S13": "wb03/S07", "04/H03": "wb04/H01 wb04/H02",
+        "05/M02": "wb05/M01", "05/M03": "wb05/M01", "05/M04": "wb05/M01",
+        "05/F03": "wb05/F02", "05/F05": "wb05/F02/member-2-filter-2 wb05/F02/member-4-filter-2",
+        "11/L8": "wb12/L8", "19/E1": "wb09/E1S", "20/K1": "workload/K1",
+        "20/K2": "workload/K2/standard workload/K2/extended", "20/M3": "workload/smoke",
+        "21/PV4": "wb14/PV4", "21/PV3n": "wb14/PV3n",
+    }
+    controls = {
+        "01/B06": "Connected setter refusals in connected_setters_app.",
+        "01/B11": "Equal archive and assigned-input restrictions in motion_profile_app.",
+        **{f"02/W0{i}": "Board declaration and assignment controls in fixture_wiring_app."
+           for i in range(1, 8)},
+        **{f"03/{case}": "Local qualification and refusal controls in connected_setters_app."
+           for case in ("S01", "S03", "S09", "S11", "S11b")},
+        **{f"04/L{i}": "Shared output interlock in bench_records and bench_scenarios." for i in range(1, 8)},
+        "04/H07": "Negative integrity check in bench_records.",
+        "05/N01": "Admission refusals in bench_scenarios and io_qualification_app.",
+        "06/O10": "Unknown custom output 10. No generic output override.",
+        "06/O11": "Unknown custom output 11. No generic output override.",
+        "12/D0": "Dead-man prerequisite for switch trials. A simulated hold gives no physical credit.",
+        "12/H11": "Method 18 needs independent reversal and switch evidence.",
+        **{f"18/{case}": "Separate host fault control. No stress comparison credit for stalls or saturation."
+           for case in ("S1", "S2", "Q1")},
+        **{f"19/B{i}": REFUSALS["19", "broadcast"] for i in range(1, 6)},
+        "19/K1": "Bias and DIP changes deferred. Separate from soak K1.",
+        "20/M1": "Stage 01 per-image expected sets and strict companion joins.",
+        "20/M2": "Unsupported rows in the stage 01 per-image matrices.",
+    }
+    result = {}
+    directory = ROOT / "docs/archive/prompts/ess_wired_bench"
+    for path in sorted(directory.glob("[0-9][0-9]_*.md")):
+        wired = path.name[:2]
+        for line in path.read_text(encoding="utf-8").splitlines():
+            match = re.match(r"^\| `?([A-Z]+-?\d+[A-Za-z]?)\b", line)
+            if not match:
+                continue
+            case = match[1]
+            key = f"{wired}/{case}"
+            if key in result:
+                raise ValueError(f"duplicate earlier wired case {key}")
+            direct = "wb13+21/" + case if wired in ("13", "21") else "wb" + key
+            targets = [] if key in controls else ["ESS/" + target for target in links.get(key, direct).split()]
+            if missing := set(targets) - cases.keys():
+                raise ValueError(f"{key}: missing wired route or refusal {sorted(missing)}")
+            result[key] = dict(source=path.relative_to(ROOT).as_posix(), row=line, related_cases=targets,
+                               control=controls.get(key), historical_credit=False)
+    if len(result) != 266 or (links.keys() | controls.keys()) - result.keys():
+        raise ValueError("earlier wired case inventory changed")
+    return result
 
 
 def plan():
@@ -265,6 +344,7 @@ def plan():
         "blocked_references": [s["id"] for s in stages if s["role"] == "reference" and s["state"] == "Blocked"],
         "stages": stages,
         "reviewed_crosswalk": rehearsal.CROSSWALK + "#inputs-for-stage-20",
+        "crosswalk": reviewed_cases(crosswalk_text),
         "admission_checks": required_checks,
         "rehearsal_routes": {key: vars(route) for key, route in rehearsal.ROUTES.items()},
         "profiles": {
@@ -292,6 +372,7 @@ def plan():
         },
     }
     inventory["cases"] = case_inventory(inventory["profiles"])
+    inventory["earlier_wired"] = earlier_wired(inventory["cases"])
     return inventory
 
 

@@ -1474,6 +1474,7 @@ def read_group(console, address: int, key: str, *, timeout_s=5.0) -> dict:
                 return {"command": read_text(key, address), "operation_id": None, "raw": None,
                         "error": "profile original differs from current on a fresh read"}
             return {"command": read_text(key, address), "operation_id": None, "raw": raw_of(key, reply),
+                    "profile": reply,
                     "note": "host profile session, not an operation: the console assigns no operation ID; "
                             "request id %s, FC03 rx %s" % (reply.get("id"), reply.get("rx_hex")),
                     "forgotten": forget.get("ok")}
@@ -2509,6 +2510,15 @@ def _target(step: dict):
     return step["baseline"]
 
 
+def check_profile_read(entry, binding):
+    """The host profile session has a request ID and its own generation fields."""
+    import bench_position
+    fields = bench_position._binding(binding[0], entry.get("profile") or {})
+    if (entry.get("forgotten") is not True or
+            (fields["address"], fields["binding_generation"], fields["serial_generation"]) != binding):
+        raise BenchError("profile read or closure differs from the original binding")
+
+
 def read_binding(reply, address, expected=None):
     """Keep the selected target and host serial generation across a parameter restore."""
     host = reply.get("host_serial") or {}
@@ -2684,7 +2694,10 @@ def restore(console, plan: dict, *, timeout_s=5.0, snapshots=None, binding=None)
                            else _experiment_read(console, step, timeout_s))
         entry["before"] = current
         if binding and step.get("verify_only") and step["route"] == "ordinary" and not stage_step(step):
-            read_binding(before.get("reply") or {}, step["drive"], binding)
+            if step["read"] == "motion-profile":
+                check_profile_read(before, binding)
+            else:
+                read_binding(before.get("reply") or {}, step["drive"], binding)
         if step.get("prior_uncertain"):
             entry.update(ending=current, uncertain=True, reason="unconfirmed trial write; readback only, no replay")
             stop = True

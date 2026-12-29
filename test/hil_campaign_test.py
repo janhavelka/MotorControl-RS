@@ -39,6 +39,11 @@ def record(root, image, commit, index, key, relations, prior=None):
         elif route.owner == "setting":
             step = dict(timeout_s=3, **runner.setting_plan(route, relations))
             runner.run_setting(route, step, device, lambda *a, **k: None)
+        elif route.owner == "phase":
+            runner.run_phase(route, dict(timeout_s=3), device, lambda *a, **k: None)
+        elif route.owner == "target":
+            step = dict(timeout_s=3, procedure_plan=runner.target_plan(route.address))
+            runner.run_target(route, step, device, lambda *a, **k: None)
         elif route.owner == "reads":
             runner.run_reads(route, dict(timeout_s=3), device, lambda *a, **k: None)
         else:
@@ -119,11 +124,51 @@ def record_segment(path, capture, framework, image, commit, index, key, relation
     runner.hil_soak.grade(capture / result["record"], route.case, RELAYS, runner.read_json)
 
 
+def isolated(root, framework, image, commit, selection, key, name, index, sources=None):
+    rows = record(root / "capture", image, commit, index, key, sources)
+    path = root / (name + "-tape.json")
+    tape = dict(case=key, image=image["sha256"], framework=framework, fixture="sim-ess", exchanges=rows)
+    runner.write_new(path, tape)
+    initial = CASES[:11]
+    request = dict(selection, cases=[*initial, key], relations={key: sources} if sources else {},
+                   tapes={**{k: selection["tapes"][k] for k in initial}, key: str(path)})
+    if key in ("ESS/15/active-pair", "ESS/wb14/PV6"):
+        # Lose the update terminal or the group trigger reply. Preserve the accepted request.
+        token = "target-pair update" if key.endswith("active-pair") else "arm trigger"
+        i = next(i for i, row in enumerate(rows) if token in row["tx"])
+        if token.startswith("target-pair"):
+            i = next(j for j in range(i, len(rows)) if any('"target_pair"' in s for s in rows[j]["rx"]))
+        lost = root / (name + "-lost.json")
+        runner.write_new(lost, dict(tape, exchanges=[*rows[:i], dict(tx=rows[i]["tx"], rx=[], ticks=[[5000, 0]])]))
+        failure = dict(request, tapes={**request["tapes"], key: str(lost)})
+        result = replay(root, failure, name + "-loss", 2)[-1]
+        require(result["id"] == key and result["verdict"] == "FAIL", result)
+    replay(root, request, name, 0)
+
+
 def limits(root, framework, image, commit, selection):
     key = "ESS/wb11/S4/mode-1"
-    prior = root / "diagnostic"
+    prior = root / "l1"
+    isolated(root, framework, image, commit, selection, "ESS/wb11/L1", "l1", 98, hil_device.relations((4,)))
     source = runner.source_inputs()
     proof = runner.prior_run(prior, image, framework, source)
+    if runner.read_json(prior / "campaign.json")["steps"][-1]["id"] != "ESS/wb11/L1":
+        raise AssertionError("no prior L1")
+    read = runner.read_json
+
+    def swapped(path):
+        data = read(path)
+        if path.name == "campaign.json":
+            data["steps"][-1]["record"] = data["steps"][6]["record"]
+        return data
+
+    with patch.object(runner, "read_json", swapped):
+        try:
+            runner.prior_run(prior, image, framework, source)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("accepted an unrelated prior folder")
     try:
         runner.prior_run(prior, image, framework, dict(source, sha256="0" * 64))
     except ValueError:
@@ -144,6 +189,37 @@ def limits(root, framework, image, commit, selection):
             continue
         raise AssertionError("accepted unfinished L1")
     replay(root, mode_one, "mode1", 0)
+    isolated(root, framework, image, commit, selection, "ESS/wb14/PV6", "pv6", 100)
+    isolated(root, framework, image, commit, selection, "ESS/15/active-pair", "active", 101)
+
+
+def contaminated(root, selection):
+    """Keep the original healthy trace and inject one ended USB stall in the first K2 health sample."""
+    key = "ESS/workload/K2/standard"
+    path = root / "contaminated.gz"
+    injected = False
+    with gzip.open(selection["tapes"][key], "rb") as source, gzip.open(path, "xb", compresslevel=1) as out:
+        for line in source:
+            if not injected and b'"usb_stall"' in line:
+                row = runner.decode(line)
+                if row["request"] == ["send", "drv", 2.0]:
+                    row["reply"]["usb_stall"] = dict(active=False, count=1)
+                    line = runner.hil_stress.encode(row)
+                    injected = True
+            out.write(line)
+    require(injected, "no stress health sample")
+    cases = [*CASES[:11], "ESS/workload/smoke", key, "ESS/workload/K2/extended"]
+    tapes = {case: selection["tapes"][case] for case in cases}
+    tapes[key] = str(path)
+    bad = dict(selection, cases=cases, relations={}, tapes=tapes)
+    rows = replay(root, bad, "contaminated", 2)
+    failed = rows[-2]
+    require(failed["id"] == key and failed["result"]["nested_exit"] == 3 and rows[-1]["verdict"] == "NOT RUN",
+            failed)
+    summary = runner.read_json(root / "contaminated" / failed["stress"] / "summary.json")
+    require(summary["final"] == 3 and summary["duration_met"] is False
+            and summary["health"]["usb_stall"]["count"] == 1, "contaminated session received credit")
+    return runner.artifact(root / "contaminated/campaign.json")
 
 
 def campaign(root, framework, executable, controls=False, k1=False, trials=False, limit_trials=False):
@@ -156,7 +232,12 @@ def campaign(root, framework, executable, controls=False, k1=False, trials=False
                  *(f"ESS/wb14/{c}" for c in ("J0", "J1", "J2", "J3n", "PV1", "PV4", "PV3n")),
                  "ESS/wb13+21/P4", "ESS/wb13+21/P6", "ESS/wb13+21/P7"]
     if limit_trials:
-        cases = [*CASES[:11], "ESS/wb09/A1", "ESS/wb09/A2", "ESS/wb09/A7", "ESS/wb11/S4", "ESS/wb11/L1"]
+        cases = [*CASES[:11], *(key for key, route in runner.ROUTES.items() if route.owner == "phase"),
+                 *(key for key in runner.ROUTES if key.startswith("ESS/wb03/")),
+                 "ESS/wb04/H04", "ESS/wb04/H05", "ESS/wb04/H08", "ESS/wb06/O5", "ESS/wb07/S1",
+                 "ESS/wb07/R2a", "ESS/wb09/A1", "ESS/wb09/A2", "ESS/wb09/A7", "ESS/wb09/I1",
+                 "ESS/wb11/S1", "ESS/wb11/S2", "ESS/wb11/S4", "ESS/wb14/V1", "ESS/wb15/T9",
+                 "ESS/wb15/T7", "ESS/wb15/T8"]
     selected = cases
     if k1:
         selected = [*CASES[:11], "ESS/workload/smoke", runner.hil_soak.CAMPAIGN]
@@ -191,9 +272,17 @@ def campaign(root, framework, executable, controls=False, k1=False, trials=False
             selection["relations"][key] = hil_device.relations((1, 2, 4), functions)
         if key == "ESS/wb15/start-speed":
             selection["relations"][key] = hil_device.relations((1,))
-        if key == "ESS/wb11/L1":
+        if key == "ESS/wb14/V1":
+            selection["relations"][key] = hil_device.relations((1,))
+        if key in ("ESS/wb06/O5", "ESS/wb15/T7", "ESS/wb15/T8"):
             selection["relations"][key] = hil_device.relations((4,))
-        if runner.ROUTES[key].procedure == "input-start-single":
+        if key == "ESS/wb11/S2":
+            selection["relations"][key] = hil_device.relations((4,))
+            selection["relations"][key][0]["config"]["soft_limit_enable"] = 1
+        if key in ("ESS/wb07/S1", "ESS/wb07/R2a"):
+            function = int(runner.ROUTES[key].options[1])
+            selection["relations"][key] = hil_device.relations((4,), [1, 2, 3, function])
+        if runner.ROUTES[key].procedure in ("input-start-single", "position-interrupt"):
             starts = runner.scenarios.bench_starts
             case = starts.CASES[runner.ROUTES[key].case]
             functions = starts.expected_io(starts.STATES[case["state"]], 4)[1:5]
@@ -219,6 +308,7 @@ def campaign(root, framework, executable, controls=False, k1=False, trials=False
             and steps[index]["result"]["record_check_exit"], steps[index])
     require(all(s["verdict"] == "NOT RUN" for s in steps[index+1:]), "continued after loss")
     first = runner.artifact(root / "failed/campaign.json")
+    stall = contaminated(root, selection) if "ESS/workload/K2/extended" in cases else None
     steps = replay(root, selection, "diagnostic", 0)
     require([s["id"] for s in steps if s["verdict"] == "PASS"] == cases, "missing steps")
     if k1:
@@ -245,6 +335,8 @@ def campaign(root, framework, executable, controls=False, k1=False, trials=False
             else:
                 raise AssertionError("one control received segment credit")
     require(runner.artifact(first["path"]) == first, "first failure overwritten")
+    if stall:
+        require(runner.artifact(stall["path"]) == stall, "stress failure overwritten")
     print(framework, len(steps), "steps passed, D1 loss retained")
     if limit_trials:
         limits(root, framework, image, commit, selection)

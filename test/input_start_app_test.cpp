@@ -111,6 +111,7 @@ struct Drive {
     unsigned runningReads = 0, starts = 0, repeats = 0, restartIn = 0; ///< repeats: further starts while the input stays active.
     int32_t pending = 0;
     uint64_t serialStart = 0;
+    unsigned homePhase = 0;
     int32_t serialOrigin = 0;
     bool runForever = false;
     bool ptRepeat = false; ///< repeats restart the PT record while X0 stays active.
@@ -202,10 +203,11 @@ void edge(uint8_t output) {
         }
         const bool towardLimit = (function == 2 && d.pending > d.serialOrigin)
             || (function == 3 && d.pending < d.serialOrigin);
-        if (bench.simulatedAux && d.present && (function == 5 || towardLimit) && d.serialStart) {
+        const bool inputStop = function == 4 || function == 5 || function == 6;
+        if (bench.simulatedAux && d.present && (inputStop || towardLimit) && d.serialStart) {
             progressSerialMove(d);
             d.serialStart = 0;
-            if (towardLimit) d.regs[7] &= ~1u; // Stopped short, no arrival.
+            if (position(d) != d.pending) d.regs[7] &= ~1u;
             d.regs[0x000C] = 0;
         }
         if (d.present && function == 12) startPt(d);
@@ -230,9 +232,35 @@ void progressSerialMove(Drive& d) {
     }
 }
 uint16_t readWord(Drive& d, uint16_t reg) {
+    if (reg == 7 && d.homePhase) {
+        // Approaching the origin in methods 19 and 24. Follow the simulated X0,
+        // so a missing switch transition cannot produce a home completion.
+        const bool active = effectiveLevel(d, 0);
+        const int rpm = d.homePhase == 1 ? d.regs[0x32] : d.regs[0x33];
+        const int direction = d.homePhase == 2 ? -1 : 1;
+        const auto elapsed = static_cast<int64_t>(hardware.time - d.velocityStart);
+        setPosition(d, static_cast<int32_t>(d.velocityOrigin + elapsed * direction * rpm / 60000));
+        d.regs[0x0C] = static_cast<uint16_t>(direction * rpm);
+        if (active == (direction > 0)) {
+            if (d.homePhase == (d.regs[0x31] == 19 ? 2u : 3u)) {
+                d.homePhase = 0;
+                d.regs[0x0C] = 0;
+                setPosition(d, pair(d, 0x35));
+                return d.regs[7] = 3;
+            }
+            ++d.homePhase;
+            d.velocityOrigin = position(d);
+            d.velocityStart = hardware.time;
+        }
+        return 4;
+    }
     if (reg == 7 && d.serialStart) {
         progressSerialMove(d);
         if (d.serialStart) return 4;
+    }
+    if (bench.simulatedAux && reg == 7) {
+        for (uint8_t t = 0; t < 4; ++t)
+            if (d.regs[0x0041 + t] == 4 && effectiveLevel(d, t)) return 16;
     }
     if (reg == 0x0008)
         return static_cast<uint16_t>((d.afterInversion ? bench.inputs() ^ d.regs[0x0040] : bench.inputs()) | d.regs[0x0008]);
@@ -275,7 +303,16 @@ uint16_t readWord(Drive& d, uint16_t reg) {
             d.regs[0x000C] = 0;
             return d.regs[7] = 2 | (rpm > 0 ? 32 : 64);
         }
-        if (d.runForever) return 4;
+        if (d.runForever) {
+            if (bench.simulatedAux) {
+                const auto rpm = static_cast<int16_t>(d.regs[0x001D]);
+                const auto elapsed = static_cast<int64_t>(hardware.time - d.velocityStart);
+                const auto ramp = static_cast<int64_t>(d.regs[0x001E]) * 1000;
+                const auto travel = elapsed < ramp ? elapsed * elapsed / (2 * ramp) : elapsed - ramp / 2;
+                setPosition(d, static_cast<int32_t>(d.velocityOrigin + travel * rpm / 60000));
+            }
+            return 4;
+        }
         if (!--d.runningReads) {
             setPosition(d, d.pending);
             if (d.repeats && (bench.inputs() & (1u << (d.ptRepeat ? 0 : 3)))) { --d.repeats; d.restartIn = 2; }
@@ -289,6 +326,12 @@ void writeWord(Drive& d, uint16_t reg, uint16_t value) {
     if (reg >= 0x140) return;
     d.regs[reg] = value;
 #if MOTORCONTROLRS_LOAD_FIXTURE
+    if (reg == 0x0027 && value == 16 && (d.regs[0x31] == 19 || d.regs[0x31] == 24)) {
+        d.homePhase = 1;
+        d.velocityOrigin = position(d);
+        d.velocityStart = hardware.time;
+        d.regs[7] = 0;
+    }
     // Method 35 uses the current point. Only the two fixture choices
     // exercised here have a simulated final coordinate.
     if (reg == 0x0027 && value == 16 && d.regs[0x0031] == 35 &&
@@ -309,6 +352,7 @@ void writeWord(Drive& d, uint16_t reg, uint16_t value) {
         d.serialStart = hardware.time;
     }
     if (reg == 0x0027 && (value & 0x0300)) {
+        d.homePhase = 0;
         progressSerialMove(d);
         d.serialStart = 0;
     }
@@ -384,8 +428,11 @@ void step(uint32_t us = 20) {
         // Allow 5 ms for the frame and simulated output response before Y0.
         const bool running = d.runningReads || (d.serialStart && hardware.time - d.serialStart >= 5000)
             || d.runForever || d.velocityRun;
-        const bool asserted = (function == 2 && running) || (function == 9 && (d.regs[0x004F] & 1));
-        if (function == 0 || function == 2 || function == 9) {
+        const bool signal = (function == 2 && running) || (function == 3 && (d.regs[7] & 2))
+            || (function == 4 && !running && (d.regs[7] & 1)) || (function == 5 && !(d.regs[7] & 16))
+            || (function == 9 && (d.regs[0x004F] & 1));
+        const bool asserted = signal != ((d.regs[0x004B] & 1) != 0);
+        if (function == 0 || (function >= 2 && function <= 5) || function == 9) {
             d.regs[9] = static_cast<uint16_t>((d.regs[9] & ~1u) | (asserted ? 1u : 0u));
             if (bench.auxActive == asserted) {
                 bench.auxActive = !asserted;

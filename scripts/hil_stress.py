@@ -157,12 +157,17 @@ def grade(root, spec, load):
         raise probe.BenchError("K2 relay accounting changed")
     by_case, by_member = Counter(), Counter()
     last_request = peers = 0
+    spent = 0.0
     with (root / "cases.jsonl").open("rb") as rows:
         for i, raw in enumerate(rows, 1):
             if i > 10000 or len(raw) > MAX_LINE:
                 raise probe.BenchError("stress record bound")
             row = json.loads(raw, object_pairs_hook=probe.unique_object, parse_constant=probe.invalid_constant)
             member, name = row["address"], row["case"]
+            if (any(type(row[k]) not in (int, float) or not math.isfinite(row[k]) for k in ("seconds", "gap_s"))
+                    or row["seconds"] < 0 or not .1 <= row["gap_s"] <= 1.2):
+                raise probe.BenchError("invalid stress trial duration")
+            spent += row["seconds"] + row["gap_s"]
             if (type(row["number"]) is not int or row["number"] != i or type(member) is not int or member not in spec["addresses"]
                     or name not in spec["plan"]["cases"] or row["home"] or row["subdivision"]
                     or type(row["position"]) is not int or not row["read_ids"].get("state")
@@ -204,6 +209,9 @@ def grade(root, spec, load):
                     raise probe.BenchError("missing reset interlock or post-reset pin")
             by_case[name] += 1
             by_member[str(member)] += 1
+    # The synthetic clock advances only during Console.pump, including the scheduled case gaps.
+    if not math.isclose(spent, active, rel_tol=0, abs_tol=1e-6):
+        raise probe.BenchError("K2 active time differs from measured trials and gaps")
     if (set(by_case) != set(spec["plan"]["cases"]) or sum(by_case.values()) != data["completed"]
             or peers != data["counts"]["cross_read"]
             or set(by_member) != {"1", "2", "4"} or by_member != data["per_drive"]

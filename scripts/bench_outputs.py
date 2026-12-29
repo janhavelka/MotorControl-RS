@@ -15,6 +15,7 @@ Overlap or a reversed order is a measured relationship, never a fault.
 """
 import statistics
 import bench_clock as time
+import bench_position as position
 
 import bench_probe as probe
 import bench_records as records
@@ -434,11 +435,28 @@ def _fresh_motion_reads(live):
     return live.checked('read-state', address=OWNER)
 
 
+def _before_move(live):
+    relation = live.facts[str(OWNER)].get('position_relation')
+    if not relation:
+        _fresh_motion_reads(live)
+        return
+    pin = live.snapshots['profile']
+    proof = live.snapshots.setdefault('position_relation', dict(evidence=relation, checks=[]))
+    profile = position.qualify(live, OWNER, proof, expected_binding={
+        k: pin[k] for k in ('address', 'binding_generation', 'serial_generation')})
+    if profile['original'] != pin['original']:
+        raise probe.BenchError('output move original changed')
+    io = live.checked('io', driver_args=('read',), address=OWNER)
+    config = live.checked('read-config', address=OWNER)
+    state = live.checked('read-state', address=OWNER)
+    position.check_pre_start(live, OWNER, io, config, state)
+
+
 def move(live, steps, stop_after_s=None):
     """One finite relative move at 60 rpm with read-state polls throughout.
     Optional ``stop_after_s``: `stop fast` once RUNNING was reported and that
     long has passed. Returns (terminal, stop reply or None)."""
-    _fresh_motion_reads(live)
+    _before_move(live)
     handle = live.console.begin('move-relative', move_args=(str(steps), 'steps', 'native', '60', 'configured'),
                                 address=OWNER, timeout_s=max(live.timeout, 12))
     if not handle.accepted:
@@ -535,7 +553,6 @@ def run_running(live):
 
 def _profile(live, action):
     import bench_motion as motion
-    import bench_position as position
     live.snapshots['profile_unconfirmed'] = True
     reply = (motion.restore_profile(live.console, timeout_s=live.timeout) if action == 'restore' else
              motion.profile_snapshot(live.console, action, timeout_s=live.timeout))
@@ -795,6 +812,7 @@ def run_alarm(live):
         if index:
             profile_refresh(live)
             _fresh_motion_reads(live)
+        _before_move(live)
         handle = live.console.begin('move-relative', move_args=('2000', 'steps', 'native', '60', 'configured'),
                                     address=OWNER, timeout_s=max(live.timeout, 12))
         terminal = live.console.wait(handle, release=True)

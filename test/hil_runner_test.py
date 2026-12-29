@@ -236,6 +236,43 @@ class CampaignTest(unittest.TestCase):
         self.assertIn("close refused", report["close_error"])
         self.assertTrue((out / "rehearsal-open.json").exists())
 
+        write_new = rehearsal.write_new
+
+        def pressure(path, payload):
+            if path.name == "campaign.pending.json":
+                raise OSError(errno.ENOSPC, "simulated out of space")
+            return write_new(path, payload)
+
+        out = self.root / "no-report"
+        with patch.object(rehearsal, "write_new", side_effect=pressure):
+            self.assertEqual(rehearsal.execute(plan, out, self.inventory), 2)
+        self.assertTrue((out / "rehearsal-open.json").exists())
+        self.assertFalse((out / "rehearsal-closed.json").exists())
+        self.assertFalse((out / "campaign.json").exists())
+
+    def test_missing_earlier_wired_and_reviewed_rows(self):
+        cases = dict(self.inventory["cases"])
+        del cases["ESS/wb03/S12"]
+        with self.assertRaisesRegex(ValueError, "03/S12"):
+            hil.earlier_wired(cases)
+        document = (ROOT / rehearsal.CROSSWALK).read_text(encoding="utf-8")
+        for line in ("| 13/14 ", "| 05/08/11/17 "):
+            with self.subTest(line=line), self.assertRaisesRegex(ValueError, "crosswalk"):
+                hil.reviewed_cases(document.replace(line, "missing ", 1))
+
+    def test_ending_samples_require_same_binding_and_new_observations(self):
+        samples = {str(a): [dict(address=a, speed=0, motion=1, alarm=0, operation_id=10*a+i,
+                                 position_words=[0, 0], binding=1, serial=3) for i in range(2)]
+                   for a in (1, 2, 4)}
+        self.assertEqual(rehearsal.hil_soak.ending_states(dict(standstill=samples)), 41)
+        with self.assertRaises(rehearsal.probe.BenchError):
+            rehearsal.hil_soak.ending_states(dict(standstill=samples), 10)
+        for field in ("binding", "serial"):
+            rows = copy.deepcopy(samples)
+            rows["2"][1][field] += 1
+            with self.assertRaises(rehearsal.probe.BenchError):
+                rehearsal.hil_soak.ending_states(dict(standstill=rows))
+
     def test_profile_authorization(self):
         selection = self.selection("sim-lc57bk", ["LC57BK/12A/Q1"])
         authorization = selection.pop("authorization")

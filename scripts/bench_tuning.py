@@ -823,7 +823,7 @@ def case_baseline(live, out):
         # (wired bench 06 O8): the first cycle sets it, the second is measured.
         for label in ("motor-release", "enable", "motor-release", "enable"):
             v0 = live.view()["now_us"]
-            reply = live.checked(label, address=live.address)
+            reply = brake_action(live, label)
             for _ in range(3):
                 live.read_state(live.address)
             time.sleep(1.1 if label == "enable" else 0.3)
@@ -864,11 +864,32 @@ def candidate_series(live, key, values, y0, rows, rpm=M_RPM, brake=False):
     return rows
 
 
+def brake_action(live, label):
+    """Release invalidates the selected axis once. Enable must preserve the new generation."""
+    if vars(live).get("expected_profile") is None:
+        return live.checked(label, address=live.address)
+    before = profile_wiring(live)["configuration_generation"]
+    live.pending_write = label
+    reply = live.checked(label, address=live.address)
+    released = label == "motor-release"
+    if (reply["action_kind"] != ("release" if released else "enable")
+            or reply["state"] != "succeeded" or reply["completion"] != "observed"
+            or reply["execution"] != "acknowledged" or reply["observation_known"] is not True
+            or reply["raw_alarm"] or reply["raw_motion"] & 0x1D != (16 if released else 1)):
+        raise probe.BenchError("unconfirmed brake action")
+    after = profile_wiring(live, after_setting=released)["configuration_generation"]
+    if after != before + int(released):
+        live.pending_write = "unexpected brake configuration"
+        raise probe.BenchError("unexpected configuration change during brake action")
+    live.pending_write = None
+    return reply
+
+
 def brake_setup(live):
     """Y0 = 5 assigned while enabled stays off until the next enable (wired bench
     06 O8): one release/enable cycle, then aux1 must read inactive (Y0 on)."""
     for label, wait_s in (("motor-release", 0.3), ("enable", 1.1)):
-        live.checked(label, address=live.address)
+        brake_action(live, label)
         time.sleep(wait_s)
     view = live.view()
     if view["input"]["active"]:

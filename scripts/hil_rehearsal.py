@@ -55,12 +55,18 @@ ROUTES = {
                                    "drive-reported") for a in (1, 2, 4)},
     **{f"ESS/stop-check/{a}": Route("ESS", "stop-check", "stop", a, "addressed-fast-stop-and-state",
                                    "drive-reported") for a in (1, 2, 4)},
+    "ESS/wb01/B05": Route("ESS", "B05", "phase", 1, "actions", "drive-reported", "01", action=True),
+    **{f"ESS/02/{phase}/{form}-{direction}": Route(
+        "ESS", phase, "phase", 1, phase, "drive-reported", "02", (form, sign), True)
+       for phase in ("forward", "stop-normal", "stop-fast") for form in ("relative", "absolute")
+       for direction, sign in (("positive", 1), ("negative", -1))},
     "ESS/wb04/H06": Route("ESS", "H06", "folder", 1, "baseline-compare", wired="04"),
     "ESS/wb04/H09": Route("ESS", "H09", "folder", 1, "baseline-capture", wired="04",
                           options=("--reason", "check", "--prompt", "04")),
     "ESS/wb17/S0": Route("ESS", "S0", "folder", 1, "comm-persistence", wired="17"),
     "ESS/wb18/RV": Route("ESS", "RV", "link", 4, "link-loss", "drive-reported", "18", action=True),
     "ESS/wb10/R10": Route("ESS", "R10", "pair", 4, "paired-values", "per required level", "10", action=True),
+    "ESS/15/active-pair": Route("ESS", "active-pair", "target", 1, "target-pair", action=True),
     "ESS/wb15/start-speed": Route("ESS", "start-speed", "setting", 1, "profile.start-speed", action=True),
     **{f"ESS/wb19/{case}": Route("ESS", case, "multi", 1, case, "drive-reported", "19")
        for case in ("D1", "D2", "D3")},
@@ -79,6 +85,17 @@ ROUTES = {
 }
 
 
+HOLDS = {
+    ("09", "E1"): "Serial endpoint switches members without restoring the individual profile on each member.",
+    ("09", "E1S"): "Wired 19 E1 requires a separate short enable-wait measurement image.",
+    ("16", "A1"): "No pinned drive 4 return and renewed position evidence after Err5 and alarm clear.",
+    ("16", "A3"): "Requires A1 latched on the same drive, including its qualified return.",
+    ("16", "A4"): "The inverted Y0 trial requires the same qualified alarm return as A1.",
+    **{("16", name): "Stage 02 retains the 50000 increment/s ceiling. No separate boundary or creep observation."
+       for name in ("F1", "F3", "R2")},
+}
+
+
 def folder_routes():
     """Use only the original typed selectors. No replay field supplies CLI options."""
     def folder(wired, case, procedure, address, *options):
@@ -88,23 +105,34 @@ def folder_routes():
         ROUTES[key] = Route("ESS", case, "folder", address, procedure, "per required level",
                             wired.split("+")[0], options, case != "P2r")
 
+    for case, member, field, target in (
+            ("S04", 1, "homing.auxiliary", 7), ("S05", 1, "drive.subdivision", 2000),
+            ("S06", 1, "drive.position-mode", 1), ("S07", 1, "filters.input-filter", 3),
+            ("S08", 1, "filters.deviation-threshold", 3999), ("S10", 1, "control.lock-delay", 201),
+            ("S12", 4, "homing.auxiliary", 7)):
+        facts = () if case == "S10" else ("--input-facts", "configure")
+        folder("03", case, "restore", member, "--change", str(member), field, str(target), *facts)
     folder("04", "H01", "input-map", 1)
     folder("04", "H02", "y0-map", 4)
+    folder("04", "H04", "restore", 1, "--change", "1", "filters.input-filter", "3", "--input-facts", "configure")
+    folder("04", "H05", "restore", 4, "--change", "4", "io.y0", "9", "--assign-facts", "y0", "indicator", "either")
+    folder("04", "H08", "input-map", 2, "--change", "2", "io.x3", "7", "--assign-facts", "x3",
+           "triggers-inhibited", "--outputs", "mosfet2", "--expect-refusal", "mosfet2")
     for case, mode in (("M01", "map"), ("M05", "record")):
         folder("05", case, "status-mapping", 1, "--mapping-cases", mode,
                "--evidence-mib", "64", "--evidence-records", "200000")
     for case, value in (("F01", 3), ("F02", 2), ("F04", 2)):
-        relay = ("--compare-relay",) if case == "F04" else ()
+        relay = ("--compare-relay", "--width-trials", "0") if case == "F04" else ()
         folder("05", case, "input-timing", 1, "--filter-value", str(value), *relay,
-               "--evidence-mib", "64", "--evidence-records", "200000")
+               "--traffic", "off", "--poll-depth", "1", "--evidence-mib", "64", "--evidence-records", "200000")
     for case in scenarios.bench_out.CASES:
-        folder("06", case, "outputs", 4)
+        folder("06", case, "outputs", 4, "--evidence-mib", "64", "--evidence-records", "200000")
     for case, spec in scenarios.bench_stop.CASES.items():
         extra = ("--deceleration", "100", "--stimulus", "input") if case == "S8" else ()
         folder("07", case, "stop-inputs", 4, "--function", str(spec["functions"][0]), *extra)
     families = {v: k for k, v in scenarios.bench_starts.FAMILIES.items()}
     for case, spec in scenarios.bench_starts.CASES.items():
-        if case != "R":
+        if case != "R" and ("09", case) not in HOLDS:
             folder("09", case, families[spec["family"]], scenarios.bench_starts.OWNER,
                    "--evidence-mib", "64", "--evidence-records", "200000")
     for case in scenarios.bench_lim.CASES:
@@ -123,11 +151,12 @@ def folder_routes():
                                      ("15", "control-tuning", scenarios.bench_tuning),
                                      ("16", "alarms-failures", scenarios.bench_alarms)):
         for case, spec in module.CASES.items():
-            if not spec.get("reason") and spec["kind"] not in ("not-run", "in-f1", "collision"):
+            if ((wired, case) not in HOLDS and not spec.get("reason")
+                    and spec["kind"] not in ("not-run", "in-f1", "collision")):
                 address = 2 if wired == "16" or case.startswith("C") or case in ("T3", "T9") else 1
                 if (wired == "15" and spec.get("y0")) or (wired == "16" and case not in ("A2", "G1")):
                     address = 4
-                folder(wired, case, procedure, address)
+                folder(wired, case, procedure, address, "--evidence-mib", "64", "--evidence-records", "200000")
 
 
 folder_routes()
@@ -206,6 +235,8 @@ def source_inputs():
                 "library.json", "docs/prompts/ess_driver", "docs/reference/ess_rs_operations.json",
                 "docs/prompts/lichuan_lc57bk_rs485", "docs/prompts/lichuan_tl57_rs485",
                 "docs/archive/prompts/ess_driver", "docs/reports/2026-12-20_ess_01",
+                "docs/archive/prompts/ess_wired_bench", "docs/ess_pair_writes.md",
+                "docs/reports/2026-11-26_wired_bench_20_soak_regression_closeout.md",
                 CROSSWALK, "docs/reports/wired_bench_baseline.json", "docs/bench_io.md",
                 "docs/bench_scenarios.md", "docs/hardware_bench.md", "docs/ess_api_cli_coverage.md",
                 "docs/reports/2026-12-26_ess_06.md", "docs/reports/2026-12-27_offline_followup.md",
@@ -393,6 +424,102 @@ def setting_plan(route, relations):
         evidence="native 0x0020 prior, readback, inverse and renewed relation only"))))
 
 
+def target_plan(address):
+    words = records.load_baseline()["drives"][str(address)]["reads"]["motion-profile"]["raw"]
+    candidate = [1, 2]
+    original = int.from_bytes(b"".join(w.to_bytes(2, "big") for w in words[-2:]), "big", signed=True)
+    if original == 65538 or not probe.active_target_in_range(*words[-2:], 0):
+        raise ValueError("unqualified inverse or unchanged active pair")
+    return dict(original=words, candidate=words[:4] + candidate, expected=original, requested=65538,
+                setup="verify 1,2,4 idle with baseline inputs and outputs off, then select 1",
+                inverse="restore original by update source ID after standstill and full readback",
+                evidence="two checked FC10 and paired FC03 readbacks, six-word snapshots and zero pulses",
+                starts=0, stop="one addressed fast stop on unexpected motion, no write replay")
+
+
+def run_phase(route, step, tape, publish):
+    console = probe.Console(tape, clock=tape.clock, sleeper=tape.sleep, on_event=publish)
+    record = {}
+    scenarios.motion.run_phase(console, route.procedure, record, route.address, comparison=route.options or None)
+    ending = checked_standstill(console, route.address, step["timeout_s"], prior=record["stop"])[-1]
+    if route.options and (record["cleanup"] != "stopped_and_restored"
+                          or record["restoration"]["current"] != record["profile"]["original"]):
+        raise probe.BenchError("motion cleanup differs from the original profile")
+    return dict(stop=record["stop"], comparison=record.get("comparison"), ending=ending["operation_id"],
+                restoration=record.get("restoration"), physical_effect="unknown")
+
+
+def run_target(route, step, tape, publish):
+    console = probe.Console(tape, clock=tape.clock, sleeper=tape.sleep, on_event=publish)
+    timeout, address = step["timeout_s"], route.address
+    plan = step["procedure_plan"]
+    baseline = records.load_baseline()
+    console.identify(timeout_s=timeout)
+    if records.check_declarations(console, timeout_s=timeout)["verdict"] != "PASS":
+        raise probe.BenchError("active pair requires known wiring")
+    origin = {}
+    pulses = None
+    binding = None
+    snapshots = []
+
+    def gate(expected):
+        nonlocal binding, pulses
+        for member in (2, 4, address):
+            drive = baseline["drives"][str(member)]
+            identity, config = [
+                console.command(name, address=member, timeout_s=timeout, **kwargs)
+                for name, kwargs in (("read-identity", {}), ("read-config", {}))]
+            raw = drive["reads"]["io"]["raw"]
+            # The owner interlocks the selected I/O operation while the inverse is due.
+            # The fresh configuration still supplies all four assignments and polarity.
+            if member != address or console.target_pair_pin is None:
+                io = console.command("io", address=member, driver_args=("read",), timeout_s=timeout)
+                if records.input_agreement(member, io, config) or io["observation"]["raw"] != raw:
+                    raise probe.BenchError("active pair wiring differs from baseline")
+            if (not records._same_raw_words(drive["live"]["identity"]["raw"], records.raw_of("identity", identity))
+                    or not records._same_raw_words(drive["reads"]["config"]["raw"], config["config"]["raw"])
+                    or config["config"]["raw"]["word_order"] or any(7 <= f <= 17 for f in raw[1:5])
+                    or config["config"]["raw"]["input_polarity"] != raw[0]
+                    or [e["function"] if e["known"] else None for e in config["config"]["inputs"]] != raw[1:5]):
+                raise probe.BenchError("identity, layout or inhibition changed")
+            state = checked_standstill(console, member, timeout, stop_on_motion=True)[-1]
+            pos = state["state_blocks"][2]["position_words"]
+            if state["state_blocks"][1]["raw_inputs"] or origin.setdefault(member, pos) != pos:
+                raise probe.BenchError("active input or position change during target check")
+        binding = records.read_binding(state, address, binding)
+        view = records._bench_view(console.command("bench", host_args=(), timeout_s=timeout))
+        outputs = view["outputs"]
+        counts = {k: v["ons"] for k, v in outputs.items()}
+        if (set(counts) != set(probe.BENCH_OUTPUTS) or any(v["active"] for v in outputs.values())
+                or pulses is not None and counts != pulses):
+            raise probe.BenchError("output active or pulsed during target check")
+        pulses = counts
+        profile = scenarios.motion.profile_snapshot(console, timeout_s=timeout)
+        fields = scenarios.position._binding(address, profile)
+        if ((address, fields["binding_generation"], fields["serial_generation"]) != binding
+                or profile["current"] != expected or profile["original"] != plan["original"]):
+            raise probe.BenchError("six-word active profile differs")
+        snapshots.append(profile)
+
+    records.use_drive(console, address, timeout_s=timeout)
+    gate(plan["original"])
+    results = []
+    for kind, before, after in (("update", "original", "candidate"), ("restore", "candidate", "original")):
+        probe.install_input_facts(console, address, "configure", timeout_s=timeout)
+        values = (str(plan["expected"]), str(plan["requested"])) if not results else (str(results[0]["source_id"]),)
+        reply = console.command("target-pair", address=address, timeout_s=timeout,
+                                host_args=(kind, str(address), *values, "triggers-inhibited"))
+        if (reply.get("ok") is not True or reply["pair_state"] != ("restore_due" if not results else "restored")
+                or reply["before"] != plan[before][-2:] or reply["readback"] != plan[after][-2:]
+                or reply["execution"] != "acknowledged" or reply["unchanged"]):
+            raise probe.BenchError("target pair unresolved, no replay")
+        results.append(reply)
+        gate(plan[after])
+    if console.command("motion-profile", host_args=("forget",), timeout_s=timeout).get("ok") is not True:
+        raise probe.BenchError("active profile closure unconfirmed")
+    return dict(terminals=results, snapshots=snapshots, pulses=0, physical_effect="unknown")
+
+
 def run_setting(route, step, tape, publish):
     console = probe.Console(tape, clock=tape.clock, sleeper=tape.sleep, on_event=publish)
     timeout, address = step["timeout_s"], route.address
@@ -410,7 +537,8 @@ def run_setting(route, step, tape, publish):
     if not attempt["written"] or attempt["uncertain"] or reply["operation_id"] <= initial["operation_id"]:
         raise probe.BenchError("start word unresolved, no replay")
     records.read_binding(reply, address, binding)
-    current, _ = records.readback(console, forward, timeout_s=timeout)
+    current, read = records.readback(console, forward, timeout_s=timeout)
+    records.check_profile_read(read, binding)
     if current != forward["target"]:
         raise probe.BenchError("ordinary start word readback differs")
     stopped = checked_standstill(console, address, timeout, prior=reply)[-1]
@@ -445,7 +573,7 @@ def folder_arguments(route, image_path, commit, path, relay_used=None, relations
         else:
             args = hil_soak.arguments(common, route.case, relay_arg, control=route.procedure == "control")
     else:
-        selector = ["--case" if route.wired in ("04", "06", "07") else "--cases", route.case]
+        selector = ["--case" if route.wired in ("03", "04", "06", "07") else "--cases", route.case]
         if route.wired == "05":
             selector = []
         if route.procedure == "pt-segments" and route.case in ("P3", "P3s"):
@@ -480,7 +608,9 @@ def folder_arguments(route, image_path, commit, path, relay_used=None, relations
         elif len(members) == 1 and route.address in members:
             if route.procedure == "velocity-jog-pv" and route.case == "V1":
                 args.v1_restore_relation = members[route.address]
-            elif route.procedure in ("limits", "stop-inputs", "control-tuning", "pt-segments"):
+            elif (route.procedure in ("limits", "stop-inputs", "control-tuning", "pt-segments")
+                  and scenarios._position_cases(args) or route.procedure == "switch" and route.case == "H13"
+                  or route.procedure == "outputs" and route.case in scenarios.MOTION_CASES):
                 args.position_relation = members[route.address]
             else:
                 raise ValueError("no relation accepted for this trial")
@@ -509,8 +639,9 @@ def nested_plan(route, image, commit, relay_used, relations=None, prior_l1=None)
     else:
         plan = scenarios.folder_plan(args, baseline)
     restore = plan["restoration_plan"]
-    if "position_hold" in plan["bounds"] or restore["admissible"] is not True or restore["refused"]:
-        reason = plan["bounds"].get("position_hold") or "; ".join(r["reason"] for r in restore["refused"])
+    refused = [*restore["refused"], *(w["refusal"] for w in plan.get("case_writes", []) if w.get("refusal"))]
+    if "position_hold" in plan["bounds"] or restore["admissible"] is not True or refused:
+        reason = plan["bounds"].get("position_hold") or "; ".join(r["reason"] for r in refused)
         raise ValueError(f"{route.case}: unresolved prerequisite or inverse: {reason}")
     # Normalize integer keys the same way as the record writer.
     procedure = json.loads(json.dumps(plan, allow_nan=False))
@@ -524,7 +655,11 @@ def prior_run(path, image, framework, source):
     plan = read_json(root / "rehearsal-closed.json")
     last = report["steps"][-1]
     original = plan.pop("plan_sha256")
+    index = len(plan["steps"])
     if (report["mode"] != "synthetic" or report["fixture"] != "sim-ess" or report["framework"] != framework
+            or report["physical_credit"] is not False or report["run"] != root.name
+            or last["record"] != f"{index:03d}/{plan['steps'][-1]['record']}"
+            or encoded(last) != encoded(read_json(root / f"{index:03d}.result.json"))
             or report["image"] != image or report["source"] != source or report["ok"] is not True
             or original != hashlib.sha256(encoded(plan)).hexdigest() or report["plan_sha256"] != original
             or any(plan[k] != report[k] for k in ("framework", "fixture", "source", "image", "mode", "profile"))
@@ -537,7 +672,8 @@ def prior_run(path, image, framework, source):
     folder = (root / last["record"]).resolve(strict=True)
     if not folder.is_relative_to(root):
         raise ValueError("prior record outside its campaign")
-    return dict(folder=str(folder), inputs=[artifact(p) for p in sorted(folder.glob("*.json"))],
+    return dict(folder=str(folder), result=artifact(root / f"{index:03d}.result.json"),
+                inputs=[artifact(p) for p in sorted(folder.glob("*.json"))],
                 report=artifact(root / "campaign.json"), plan=artifact(root / "rehearsal-closed.json"))
 
 
@@ -588,7 +724,7 @@ def make_plan(selection, inventory):
                 raise ValueError("use a separate selection for LC57BK first contact")
         elif "LC57BK/12A/Q6" in ids:
             required.append("LC57BK/12A/Q2")
-    if profile == "ESS" and any(ROUTES[key].owner in (*RECORD_OWNERS, "stress", "setting") for key in ids):
+    if profile == "ESS" and any(ROUTES[key].action or ROUTES[key].owner in RECORD_OWNERS for key in ids):
         required.extend(f"ESS/standstill/{a}" for a in (1, 2, 4))
     with_smoke = "ESS/workload/smoke" in ids
     if any(ROUTES[key].owner == "stress" for key in ids):
@@ -610,8 +746,9 @@ def make_plan(selection, inventory):
         raise ValueError("relay totals require a smoke selection")
     if ids[:len(required)] != required:
         raise ValueError("required initial steps in order: " + ", ".join(required))
-    if "ESS/wb14/PV6" in ids and ids != [*required, "ESS/wb14/PV6"]:
-        raise ValueError("PV6 runs alone after the initial checks")
+    for isolated in ("ESS/wb14/PV6", "ESS/wb11/L1", "ESS/15/active-pair"):
+        if isolated in ids and ids != [*required, isolated]:
+            raise ValueError(f"{isolated} runs alone after the initial checks")
     if not isinstance(selection["image"], str) or any(not isinstance(path, str) for path in paths.values()):
         raise ValueError("image and tape paths must be strings")
     image = artifact(selection["image"])
@@ -650,6 +787,11 @@ def make_plan(selection, inventory):
                  if route.owner in RECORD_OWNERS else {})
         if route.owner == "setting":
             extra = setting_plan(route, relations.get(key))
+        if route.owner == "target":
+            extra = dict(procedure_plan=target_plan(route.address))
+        if route.owner == "phase":
+            extra = dict(procedure_plan=dict(commands=scenarios.motion.phase_plan(
+                route.procedure, route.address, route.options or None), observation="stable endpoint after stop"))
         if route.owner == "reads":
             extra = dict(procedure_plan=dict(reads=route.options, address=2, baud=38400, format="8N1",
                                              writes=[], stop="no motion admitted", inverse="no changes"))
@@ -723,14 +865,16 @@ def run_reads(route, step, tape, publish):
     console = probe.Console(tape, clock=tape.clock, sleeper=tape.sleep, on_event=publish)
     console.identify(timeout_s=step["timeout_s"])
     command = {"LC57BK": "lc57-read", "TL57": "tl57-read"}[route.profile]
-    samples, binding = {}, None
+    samples, binding, last = {}, None, 0
     for kind in route.options:
         before = tape.clock()
         item = console.command(command, address=route.address, host_args=(kind,), timeout_s=step["timeout_s"])
         current = (check_tuple(item), item["binding_generation"], item["configuration_generation"])
         if (item["ok"] is not True or item["stale"] is not False or item["outcome"] != "success"
+                or type(item["operation_id"]) is not int or item["operation_id"] <= last
                 or binding is not None and current != binding):
             raise probe.BenchError("unconfirmed or stale fixture read")
+        last = item["operation_id"]
         binding = current
         samples[kind] = dict(reply=item, elapsed_s=tape.clock()-before)
     config = samples["config"]["reply"]
@@ -744,7 +888,7 @@ def run_reads(route, step, tape, publish):
                 motion_admitted=False, identity="responder only")
 
 
-def checked_standstill(console, address, timeout, prior=None):
+def checked_standstill(console, address, timeout, prior=None, *, stop_on_motion=False):
     samples = []
     binding = records.read_binding(prior, address) if prior else None
 
@@ -754,6 +898,13 @@ def checked_standstill(console, address, timeout, prior=None):
             raise probe.BenchError("selected drive state read failed")
         binding = records.read_binding(sample, address, binding)
         motion = sample["state_blocks"][0]
+        if stop_on_motion and not probe.drive_reported_stopped(sample):
+            stop = console.command("stop", stop_policy="fast", address=address, timeout_s=timeout)
+            if not probe.stop_observed(stop):
+                raise probe.BenchError("unexpected movement, addressed stop unconfirmed")
+            records.read_binding(stop, address, binding)
+            checked_standstill(console, address, timeout, prior=stop)
+            raise probe.BenchError("unexpected movement, addressed stop confirmed")
         if (not probe.drive_reported_stopped(sample) or motion.get("enabled") is not True
                 or motion.get("released") is not False):
             raise probe.BenchError("selected drive did not report enabled, alarm-free standstill")
@@ -802,6 +953,7 @@ def grade_smoke(path, relay_used):
         raise probe.BenchError("expected exactly one smoke case record")
     case = decode(lines[0])
     member = hil_soak.velocity_member(case)
+    hil_soak.ending_states(case)
     health = hil_stress.grade_health(path, 1, hil_soak.HEALTH_EVERY)
     return {"completed": 1, "active_s": summary["active_s"], "member": member, "health": health,
             "relay_ops": summary["relay_ops"], "workload_credit": False}
@@ -899,7 +1051,8 @@ def run_step(step, tape, out, index, plan, row):
         row["trace"] = path.name
         with path.open("x", encoding="utf-8", newline="\n") as stream:
             publish = probe.Evidence(stream, clock=tape.clock, max_records=MAX_EXCHANGES, max_bytes=MAX_TAPE_BYTES)
-            run = {"probe": run_probe, "reads": run_reads, "setting": run_setting, "standstill": run_standstill,
+            run = {"probe": run_probe, "reads": run_reads, "setting": run_setting, "target": run_target, "phase": run_phase,
+                   "standstill": run_standstill,
                    "stop": run_standstill}[route.owner]
             row["result"] = run(route, step, tape, publish)
             if publish.exhausted:
@@ -970,15 +1123,25 @@ def execute(plan, out, inventory):
                       ok=status == 0 and len(rows) == len(plan["steps"]) and all(r["verdict"] == "PASS" for r in rows),
                       first_failed_step=next((r["step_id"] for r in rows if r["verdict"] == "FAIL"), None),
                       steps=rows, omitted=plan["omitted"], workloads=workloads)
-        if status == 0 and report["ok"]:
-            try:
-                marker.rename(out / "rehearsal-closed.json")
-            except OSError as error:
-                print(f"Campaign close marker failed: {error}", file=sys.stderr)
-                report.update(ok=False, close_error=str(error))
-                status = 2
         try:
-            write_new(out / "campaign.json", report)
+            if status == 0 and report["ok"]:
+                # Persist the report before closing. An interrupted publish leaves the open marker.
+                pending = out / "campaign.pending.json"
+                write_new(pending, report)
+                try:
+                    marker.rename(out / "rehearsal-closed.json")
+                except OSError as error:
+                    report.update(ok=False, close_error=str(error))
+                    status = 2
+                    write_new(out / "campaign.json", report)
+                else:
+                    try:
+                        pending.rename(out / "campaign.json")
+                    except OSError:
+                        (out / "rehearsal-closed.json").rename(marker)
+                        raise
+            else:
+                write_new(out / "campaign.json", report)
         except OSError as error:
             print(f"Campaign report write failed: {error}", file=sys.stderr)
             status = 2

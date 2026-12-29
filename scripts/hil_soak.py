@@ -45,13 +45,13 @@ def set_relations(args, members):
     require(set(members) == required, f"{name} needs exactly the qualified members {sorted(required)}")
 
 
-def ending_states(row):
+def ending_states(row, previous=0):
     states = row["standstill"]
     require(set(states) == {"1", "2", "4"}, "missing ending station")
-    previous = 0
     for address in soak.DRIVES:
         pair = states[str(address)]
-        require(len(pair) == 2 and pair[0]["position_words"] == pair[1]["position_words"],
+        require(len(pair) == 2 and all(pair[0][field] == pair[1][field]
+                                       for field in ("position_words", "binding", "serial")),
                 "missing or unstable ending position")
         for sample in pair:
             require(sample["address"] == address and sample["operation_id"] > previous
@@ -120,14 +120,18 @@ def grade(path, name, used, load, *, control=False):
             raw = stream.readline(MAX_ROW + 1)
             require(len(raw) <= MAX_ROW and raw.endswith(b"\n"), "missing or truncated K1 case")
             row = json.loads(raw, object_pairs_hook=probe.unique_object, parse_constant=probe.invalid_constant)
-            current = ending_states(row)
+            current = ending_states(row, last)
             require(current > last and 0 < row["seconds"] <= active + .05, "stale K1 case")
             last = current
             seconds += row["seconds"]
             observed, operations = observation(name, row)
             members.update(observed)
             relays += operations
-        require(not stream.read(1) and seconds <= active + count * .05, "extra K1 rows or invalid timing")
+        # Case times are rounded to tenths. Health collection is outside the individual trials.
+        overhead = data["interval_health_s"]
+        require(not stream.read(1) and type(overhead) in (float, int) and 0 <= overhead < active
+                and abs(active - overhead - seconds) <= count * .05 + 1e-6,
+                "extra K1 rows or invalid timing")
     expected = {}
     for relay, before in used.items():
         run = relays if relay == soak.PT_RELAY else 0
