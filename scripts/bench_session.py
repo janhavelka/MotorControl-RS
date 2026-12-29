@@ -95,7 +95,8 @@ class _Transcript:
 
 def run_recorded(*, port, out=None, scenario, inputs, run, address=1, timeout_s=5,
                  debug=None, firmware=None, refresh=True, max_records=20000,
-                 max_bytes=16 * 1024 * 1024, port_opener=open_port, paths=None, after_snapshot=True, inherit=()):
+                 max_bytes=16 * 1024 * 1024, port_opener=open_port, paths=None, after_snapshot=True, inherit=(),
+                 clock=time.monotonic, sleeper=time.sleep):
     """Reserve exclusive artifacts before opening one port; write summary on error.
 
     ``run(console, record)`` performs a finite named scenario and its preplanned
@@ -133,7 +134,7 @@ def run_recorded(*, port, out=None, scenario, inputs, run, address=1, timeout_s=
         # Disk writes run on background threads so a slow disk never delays
         # serial reads or deadline checks (14 December 2026).
         log_out, transcript_out = BackgroundFile(log), BackgroundFile(transcript)
-        evidence = Evidence(log_out, max_records=max_records, max_bytes=max_bytes)
+        evidence = Evidence(log_out, clock=clock, max_records=max_records, max_bytes=max_bytes)
         keep_transcript = bool(paths.get('console'))
 
         def emit(event, **fields):
@@ -148,7 +149,7 @@ def run_recorded(*, port, out=None, scenario, inputs, run, address=1, timeout_s=
                 record['campaigns'].append(dict(event=event, **fields))
                 del record['campaigns'][:-16]
 
-        started = time.monotonic()
+        started = clock()
         primary_error = None
         try:
             with port_opener(port, 115200, timeout_s) as connection:
@@ -156,7 +157,7 @@ def run_recorded(*, port, out=None, scenario, inputs, run, address=1, timeout_s=
                 if keep_transcript:
                     connection = _Transcript(connection, transcript_out)
                 try:
-                    console = Console(connection, on_event=emit)
+                    console = Console(connection, on_event=emit, clock=clock, sleeper=sleeper)
                     console.evidence_budget = evidence  # Read-only headroom for long motion runs (wired bench 12).
                     for request_id, command, operation_id in inherit:
                         console.inherit(request_id, command, operation_id)
@@ -195,7 +196,7 @@ def run_recorded(*, port, out=None, scenario, inputs, run, address=1, timeout_s=
                 except BenchError as error:
                     record['ok'] = False
                     record.setdefault('evidence_write_error', str(error.__cause__ or error))
-            record['elapsed_s'] = time.monotonic() - started
+            record['elapsed_s'] = clock() - started
             record['evidence'] = dict(records=evidence.records, bytes=evidence.bytes,
                                       exhausted=evidence.exhausted, max_records=max_records,
                                       max_bytes=max_bytes, slow_writes=log_out.slow_writes())

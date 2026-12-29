@@ -309,6 +309,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
             add_test(NAME promptset_check COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_promptset.py
                 ${CMAKE_CURRENT_SOURCE_DIR}/docs/prompts/ess_driver)
             add_test(NAME promptset_check_failures COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/promptset_check_test.py)
+            add_test(NAME hil_runner COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/hil_runner_test.py)
             add_test(NAME verification_failures COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/verification_test.py)
         endif()
     endif()

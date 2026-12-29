@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Inventory RS qualification inputs offline. No hardware access or execution."""
+"""Plan and rehearse RS qualification offline. Rehearsals use synthetic byte tapes."""
 
 import argparse
 import ast
@@ -12,6 +12,7 @@ import sys
 
 from check_promptset import SOFTWARE, check
 import coverage_matrix
+import hil_rehearsal as rehearsal
 
 ROOT = Path(__file__).resolve().parents[1]
 PROMPTS = ROOT / "docs/prompts"
@@ -68,6 +69,8 @@ def historical_evidence(framework):
         "recorded_verdicts": Counter(row["verdict"] for row in inputs["companion"].values()),
         "failed_trials": {trial: row["case"] for trial, row in inputs["companion"].items()
                           if row["verdict"] == "FAIL"},
+        "variants": {variant: {**spec, "mapping": inputs["cases"]["variants"][variant]}
+                     for variant, spec in inputs["expected"]["variants"].items()},
     }
 
 
@@ -99,10 +102,12 @@ def plan():
     qualification = "12_qualification_and_release.md"
     return {
         "execution_enabled": False,
-        "purpose": "Offline inventory only. Each fixture needs a reviewed candidate and separate admission.",
+        "purpose": "Offline inventory and synthetic rehearsal. Physical admission remains closed.",
         "pending_software": [i for i in SOFTWARE if states[i] != "Complete"],
         "blocked_references": [s["id"] for s in stages if s["role"] == "reference" and s["state"] == "Blocked"],
         "stages": stages,
+        "reviewed_crosswalk": "docs/reports/2026-12-28_ess_19.md#inputs-for-stage-20",
+        "rehearsal_routes": {key: vars(route) for key, route in rehearsal.ROUTES.items()},
         "profiles": {
             "ESS": {
                 "historical_evidence": {name: historical_evidence(name) for name in ("arduino", "idf")},
@@ -123,14 +128,24 @@ def plan():
     }
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--plan", action="store_true", help="validate and print the offline JSON inventory")
     mode.add_argument("--check", action="store_true", help="validate source documents and component registries")
-    args = parser.parse_args()
+    mode.add_argument("--prepare", type=Path, metavar="SELECTION", help="freeze an explicit synthetic campaign")
+    mode.add_argument("--rehearse", type=Path, metavar="PLAN", help="execute a frozen campaign on synthetic byte tapes")
+    parser.add_argument("--out", type=Path, help="new plan file for --prepare or new directory for --rehearse")
+    args = parser.parse_args(argv)
+    if bool(args.out) != bool(args.prepare or args.rehearse):
+        parser.error("--out is required with --prepare or --rehearse only")
     try:
         inventory = plan()
+        if args.prepare:
+            rehearsal.write_new(args.out, rehearsal.prepare(rehearsal.read_json(args.prepare), inventory))
+            return 0
+        if args.rehearse:
+            return rehearsal.execute(rehearsal.read_json(args.rehearse), args.out, inventory)
     except (OSError, ValueError, SyntaxError, KeyError, TypeError, csv.Error) as exc:
         print(f"Invalid offline plan: {exc}", file=sys.stderr)
         return 1

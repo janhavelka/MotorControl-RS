@@ -4104,7 +4104,8 @@ FOLDER_RUNNERS = {'input-start': _input_start, 'input-start-single': _input_star
                   'alarms-failures': _alarms, 'comm-persistence': _comm_persistence}
 
 
-def run_folder(args, *, port_opener=None, check_board=None):
+def run_folder(args, *, port_opener=None, check_board=None, before_trial=None,
+               clock=time.monotonic, sleeper=time.sleep):
     """Plan, record, run and check one wired-bench scenario in its own run folder."""
     if args.scenario == 'limits' and 'L9' in args.cases and not args.plan_only:
         raise probe.BenchError('L9 is plan-only')
@@ -4146,6 +4147,8 @@ def run_folder(args, *, port_opener=None, check_board=None):
             closed['value'] = True
 
     def work(console, record):
+        if before_trial is not None:
+            before_trial(console, record, baseline)
         try:
             FOLDER_RUNNERS[args.scenario](console, args, record, run, baseline)
         finally:
@@ -4159,7 +4162,7 @@ def run_folder(args, *, port_opener=None, check_board=None):
                      'raw' if args.scenario in ('y0-map', 'alarms-failures') or (args.scenario == 'input-timing' and args.traffic == 'raw')
                      or (args.scenario == 'status-mapping' and args.mapping_cases == 'record') else None,
                      firmware=args.firmware,
-                     port_opener=opener, max_records=args.evidence_records,
+                     port_opener=opener, clock=clock, sleeper=sleeper, max_records=args.evidence_records,
                      max_bytes=args.evidence_mib * 1024 * 1024,
                      paths=dict(summary=folder / 'summary.json', jsonl=folder / 'session.jsonl',
                                 console=folder / 'console.log'))
