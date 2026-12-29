@@ -9,6 +9,12 @@ The installed core is independent of the console, runner and platform.
 `examples/probe_cli/ProbeConsole.cpp` supplies command names, help, effects and
 dispatch. Callback availability controls help and capability reporting.
 
+The [stage 20 campaign map](reports/2026-12-29_ess_20.md) overlays the
+stage 01 cases and companion records by image. Use `python scripts/hil.py
+--plan` for the two historical joins and the separate rehearsal routes.
+Synthetic results cover the host clients and graders only. They leave the
+installed API, expected variant keys and historical evidence levels unchanged.
+
 ## Installed API roles
 
 The [homing review](reports/2026-12-21_ess_04.md) separates serial

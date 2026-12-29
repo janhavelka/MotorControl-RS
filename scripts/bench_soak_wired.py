@@ -425,7 +425,7 @@ class Soak:
         self.velocity_drives = set()  # Drives whose velocity words a case wrote (and restored at once).
         self.runners = {"starts": self.run_start, "group": self.run_group, "velocity": self.run_velocity,
                         "pt": self.run_pt}
-        self.host = HostWatch(self.clock)
+        self.host = HostWatch()  # Host scheduling gaps are independent of simulated device time.
 
     def relay_planned(self):
         """Worst case relay2 operations of a case-limited soak: its PT share at PT_RELAY_OPS_MAX each."""
@@ -702,6 +702,9 @@ class Soak:
         self.health.append(sample)
         with open(self.folder / "health.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(sample) + "\n")
+        check = getattr(self.args, "check_health", None)
+        if check:
+            check(sample)
 
     def host_snapshot(self):
         snapshot = self.host.snapshot()

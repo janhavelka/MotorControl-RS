@@ -1,7 +1,19 @@
 """Record synthetic USB bytes from the native reference application on its fake UART."""
 import subprocess
 
-from hil_rehearsal import Clock, MAX_EXCHANGES, records
+from hil_rehearsal import Clock, MAX_EXCHANGES, hil_stress, records
+
+
+def relations(addresses, functions=None):
+    baseline = records.load_baseline()
+    members = []
+    for address in addresses:
+        reads = baseline["drives"][str(address)]["reads"]
+        members.append(dict(address=address, raw_word=reads["motion-profile"]["raw"][0],
+                            config=reads["config"]["raw"], minimum_rpm=47,
+                            input_functions=functions or reads["io"]["raw"][1:5],
+                            evidence="synthetic:minimum", activation_evidence="synthetic:activation"))
+    return members
 
 
 class Device:
@@ -85,3 +97,28 @@ class Device:
                 raise
             if self.child.returncode:
                 raise RuntimeError("fake console exited with %d" % self.child.returncode)
+
+
+class StreamDevice(Device):
+    """Keep only the current K1 exchange in memory."""
+    def __init__(self, executable, stream):
+        super().__init__(executable)
+        self.stream = stream
+        self.count = 0
+
+    def flush(self):
+        if self.rows:
+            if self.count >= MAX_EXCHANGES:
+                raise ValueError("too many exchanges")
+            self.stream.write(hil_stress.encode(self.rows.pop()))
+            self.count += 1
+
+    def write(self, data):
+        self.flush()
+        return super().write(data)
+
+    def close(self):
+        try:
+            self.flush()
+        finally:
+            super().close()

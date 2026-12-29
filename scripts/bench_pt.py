@@ -26,7 +26,7 @@ drive stops; a stop request drops every bench output in the firmware.
 
 Pure analysis functions are unit-tested (``test/bench_pt_test.py``).
 """
-import time
+import bench_clock as time
 from contextlib import contextmanager
 
 import bench_pt_settings as settings
@@ -94,6 +94,9 @@ CASES = {
     "P2r": dict(kind="absolute", levels=["sent"],
                 assertion="arm segment absolute refuses pt_absolute_unresolved before any frame or pulse"),
     "P3": dict(kind="sentinel", sources=("P1", "P2"), levels=["drive-reported"], assertion="no record 9-16 executes in P1/P2"),
+    "P4": dict(kind="comparison", levels=["drive-reported"], assertion="synthetic stable and changed PIN2 controls"),
+    "P6": dict(kind="comparison", levels=["drive-reported"], assertion="single start and simulated second edge only"),
+    "P7": dict(kind="comparison", levels=["drive-reported"], assertion="synthetic START readback and return by slot"),
     "P5": dict(kind="held", record=2, width_ms=2000, levels=["drive-reported"],
                assertion="a 2000 ms trigger starts one run or recorded repeats"),
     "P8": dict(kind="stop", record=8, levels=["drive-reported", "controller-timestamped"],
@@ -123,6 +126,17 @@ CASES = {
 # Tables on the D10 path (bench step 3), non-negative: drive 2 gets +200*N
 # (its -400*N table, P9s, runs only on the promoted signed image).
 TABLES = {1: {"step": 400, "rpm": 60}, 2: {"step": 200, "rpm": 90}, 4: {"step": 300, "rpm": 120}}
+COMPARISONS = ("P4", "P6", "P7")
+
+
+def comparison_order(cid):
+    if cid == "P4":
+        return [(n, 0) for n in (1, 5, 5, 1)]
+    if cid == "P6":
+        return [(8, 0)]
+    if cid == "P7":
+        return [(1, 0), (1, 0)] + [(n, w) for n in range(2, 9) for w in (0, 60, 180, 180, 60, 0)]
+    raise ValueError("unknown PT comparison")
 
 
 # --------------------------------------------------------------------------
@@ -685,6 +699,8 @@ def case_records(cid, members):
     if kind == "absolute":
         return DRIVE_TRIAL_RECORDS
     trials = 9 if cid == "P2" else 8 if kind in ("table", "group") else 2 if cid in ("P8", "G1") else 1
+    if cid in COMPARISONS:
+        trials = len(comparison_order(cid))
     return members * (DRIVE_TABLE_RECORDS + trials * DRIVE_TRIAL_RECORDS)
 
 
@@ -961,7 +977,7 @@ def case_scope(live, cid, out, addresses):
             live.run.hold_selection = False
 
 
-def setup_table(live, address, mode, layout="pin3", record1=None, table=None, sentinel=100):
+def setup_table(live, address, mode, layout="pin3", record1=None, table=None, sentinel=100, comparison=None):
     """D10 path tables: records 1-8 = step*N at the drive's speed (promoted setter);
     records 9-16 = ``sentinel`` at 15 rpm (W0's +100 by default; read and checked);
     0x0050; layout. ``record1`` = (target, rpm) replaces record 1's table row (B1);
@@ -980,6 +996,13 @@ def setup_table(live, address, mode, layout="pin3", record1=None, table=None, se
         if n == 1 and record1:
             target, rpm = record1
         planned[n] = [rpm, *before[n][1:3], (target >> 16) & 0xFFFF, target & 0xFFFF]
+        if comparison is not None:
+            planned[n] = comparison[n]
+            rpm = planned[n][0]
+            target = signed(planned[n][3:])
+            for i, ramp in enumerate(("acceleration", "deceleration"), 1):
+                if before[n][i] != planned[n][i]:
+                    write_field(live, address, "records.position." + ramp, planned[n][i], index=n)
         if signed(before[n][3:5]) != target:
             promoted_target(live, address, n, target)
         if before[n][0] != rpm:
@@ -1022,6 +1045,108 @@ def require_trial(cid, trial, address, index=None):
 def return_member(live, trial, address, **limits):
     return return_to(live, address, trial["start"][address],
                      expected_position=trial["after"][address], **limits)
+
+
+def comparison_start(live, address, slot, expected):
+    reply = live.checked("segment", driver_args=("start", str(slot), "read"), address=address)
+    operation = settings.receipt(live, address, reply)
+    if reply.get("segment_index") != slot or reply["observation"]["raw"][0] != expected:
+        raise probe.BenchError("selected PT START changed")
+    return operation
+
+
+def run_comparison(live, cid, address, out):
+    """G0 controls. Each trial uses the original one-pulse owner and exact return."""
+    state = live.read_state(address)
+    if not state or stops.moving(state) or state["alarm"]:
+        raise probe.BenchError("PT comparison needs a stopped reference")
+    origin = stops.position(state)
+    table = comparison_table(cid, address, origin, W0_GUARD)
+    out.update(origin=origin, stop_margin=W0_GUARD)
+    setup_table(live, address, 0, comparison=table)
+    for i, (n, word) in enumerate(comparison_order(cid)):
+        trial = dict(record=n, word=word, index=i+1)
+        out["trials"].append(trial)
+        original = live.pt_case["before"][address]["reads"]["segment.start.%d" % n]["raw"][0]
+        if original != 0:
+            raise probe.BenchError("comparison requires the recorded zero START baseline")
+        if cid == "P4":
+            # Only PIN2 changes. Repeat both directions with stable selection.
+            trial["preset"] = select_record(live, (1, 1, 5, 5)[i], [address])
+        if word:
+            write_field(live, address, "records.start", word, index=n)
+        trial["start_read"] = comparison_start(live, address, n, word)
+        observe_trial(live, trial, n, 0, [address])
+        require_trial(cid, trial, address, n-1)
+        if trial["start"][address] != origin:
+            raise probe.BenchError("comparison origin changed")
+        if cid == "P6":
+            watch = trial["watch"] = []
+            began = time.monotonic()
+            for _ in range(42):
+                sample = live.read_state(address)
+                if (not sample or sample["alarm"] or stops.moving(sample)
+                        or stops.position(sample) != trial["after"][address]):
+                    raise probe.BenchError("unexpected restart after PT completion")
+                watch.append(dict(elapsed_s=time.monotonic()-began, sample=sample))
+                if watch[-1]["elapsed_s"] >= 2:
+                    break
+                time.sleep(.05)
+            if watch[-1]["elapsed_s"] < 2:
+                raise probe.BenchError("short post-stop watch")
+        trial["return"] = return_member(live, trial, address)
+        if word:
+            write_field(live, address, "records.start", original, index=n)
+        trial["ending_read"] = comparison_start(live, address, n, original)
+        if cid == "P7":
+            # No contact timestamps in this fixture. Never infer them from polls.
+            trial["speed"] = dict(address=address, slot=n, word=word, operation_id=trial["start_read"],
+                                  original=original, readback=word, ending=original, written=bool(word),
+                                  restored=True, running_bracketed=False)
+    if cid == "P7":
+        out["intervals"] = {n: {metric: start_speed_intervals(n, [t["speed"] for t in out["trials"]
+                                                                if t["record"] == n], metric)
+                                for metric in ("on_to_running", "duration")} for n in range(1, 9)}
+    if cid == "P6":
+        # A hypothetical second contact is never sent to the owner.
+        out["simulated"] = [simulated_second_edge(50000, [60000, 900000], [80000, 81000],
+                                                  2000000, delta, episodes, True)
+                            for delta, episodes in ((1600, 1), (3200, 2))]
+
+
+def comparison_problem(cid, address, out):
+    order, trials = comparison_order(cid), out["trials"]
+    if len(trials) != len(order) or len(out.get("cleanup", [])) != 1:
+        return "missing comparison trial or cleanup"
+    cleanup = out["cleanup"][0]
+    if (not cleanup["restored"] or cleanup["verified"] != [address]
+            or any(w["key"] == "records.start" and w["index"] == 1 for w in cleanup["writes"])):
+        return "missing comparison inverse or changed slot 1"
+    previous = 0
+    for t, (slot, word) in zip(trials, order):
+        error = table_trial_problem(cid, t, address, slot-1)
+        if error:
+            return error
+        end = t["return"]
+        result = t["results"][address]
+        if (t["word"] != word or not previous < t["start_read"] < t["session_id"] < t["ending_read"]
+                or end["address"] != address or end["restored"] is not True or end["position"] != out["origin"]
+                or result["lost_samples"] or result["late_samples"] or result["further"] != "none_seen"
+                or t["session"]["finished_us"] - result["off_us"] < 50000):
+            return "wrong or stale PT comparison source, observation or return"
+        previous = t["ending_read"]
+        if cid == "P4":
+            selection = t["selection"]
+            changed = t["preset"]["record"] != slot
+            if ([r["output"] for r in selection["changed"]] != (["mosfet2"] if changed else [])
+                    or changed and t["on_us"] - selection["last_change_us"] < 60000):
+                return "wrong PIN2 transition or setup interval"
+        if cid == "P6" and (not t["watch"] or t["watch"][-1]["elapsed_s"] < 2
+                            or out["simulated"] != ["no further start observed", "queued"]):
+            return "short post-stop watch or ambiguous simulated edge"
+    if cid == "P7" and any(v == "FAIL" for row in out["intervals"].values() for v in row.values()):
+        return "unverified START comparison"
+    return None
 
 
 def run_deadman(live, address, out):
@@ -1300,6 +1425,10 @@ def run_cases(live, args, cases):
 def run_case(live, args, cid, out, detail):
     case, trials = CASES[cid], out["trials"]
     kind = case["kind"]
+    if kind == "comparison":
+        with case_scope(live, cid, out, [args.address]):
+            run_comparison(live, cid, args.address, out)
+        return
     if kind == "sentinel":
         trials.extend(sentinel_trials(case, detail))
         problem = sentinel_problem(case, detail, trials)
@@ -1414,7 +1543,7 @@ def fresh_trigger_row(row, member, on):
     return previous <= (row.get("state_reply_us") or 0) <= on
 
 
-def table_source_matches(t, session, width_ms=TRIGGER_WIDTH_MS):
+def table_source_matches(t, session, width_ms=TRIGGER_WIDTH_MS, *, pin2=False):
     """Tie the selected record to one completed controller pulse."""
     source = session.get("source") or {}
     selection = t.get("selection") or {}
@@ -1422,14 +1551,29 @@ def table_source_matches(t, session, width_ms=TRIGGER_WIDTH_MS):
     change = selection.get("last_change_us")
     changes = selection.get("changed")
     armed = session.get("armed_us") or 0
-    # Each table trial starts with all selectors off.
-    pins = [pin for pin, active in pin_levels(t["record"]).items() if active]
+    # Only the P4 control may have a checked PIN2 preset.
+    initial = 1
+    previous = 0
+    if pin2:
+        preset = t.get("preset") or {}
+        initial = preset.get("record")
+        if initial not in (1, 5) or t["record"] not in (1, 5):
+            return False
+        first = preset.get("changed")
+        if not isinstance(first, list) or len(first) != (initial == 5):
+            return False
+        if first:
+            previous = first[0].get("at_us") or 0
+            if (first[0].get("on") is not True or first[0].get("output") != "mosfet2"
+                    or previous != preset.get("last_change_us") or not 0 < previous <= armed):
+                return False
+    levels = pin_levels(t["record"])
+    pins = [pin for pin, active in levels.items() if active != pin_levels(initial)[pin]]
     if not isinstance(changes, list) or [c.get("output") for c in changes] != pins:
         return False
-    previous = 0
     for event in changes:
         at = event.get("at_us") or 0
-        if event.get("on") is not True or not previous < at <= armed:
+        if event.get("on") is not levels[event["output"]] or not previous < at <= armed:
             return False
         previous = at
     if changes:
@@ -1499,7 +1643,8 @@ def table_trial_problem(cid, t, address, index=None):
     if mode == 0:
         armed = t.get("armed") or []
         observed = session.get("members") or []
-        if n != planned_record or not table_source_matches(t, session, case.get("width_ms", TRIGGER_WIDTH_MS)):
+        if n != planned_record or not table_source_matches(t, session, case.get("width_ms", TRIGGER_WIDTH_MS),
+                                                          pin2=cid == "P4"):
             return "%s record %d inconsistent selection or trigger pulse" % (cid, n)
         if any(len(group) != len(members) or {x.get("address") for x in group} != set(members)
                for group in (armed, observed)):
@@ -1534,6 +1679,11 @@ def table_trial_problem(cid, t, address, index=None):
             if not row:
                 return "%s missing planned table for drive %s" % (cid, a)
             target, rpm = (B1_TARGET, B1_RPM) if kind == "deadman" else case.get("record1", (row["step"] * n, row["rpm"]))
+            if kind == "comparison":
+                planned = comparison_table(cid, a, 0, W0_GUARD)[n]
+                target, rpm = signed(planned[3:]), planned[0]
+                if (t.get("record_words") or {}).get(a) != planned:
+                    return "%s slot %d comparison words changed" % (cid, n)
             if (expected != target or final.get("result") != r
                     or not table_result_matches(r, session["source"], expected, serial_stop=stop, interrupted=interrupted)):
                 return "%s record %d drive %s missing planned displacement or completion" % (cid, n, a)
@@ -1602,6 +1752,11 @@ def case_verdicts(run, cid, detail, error):
         return
     trials = out["trials"]
     kind = case["kind"]
+    if kind == "comparison":
+        problem = comparison_problem(cid, detail["address"], out)
+        run.verdict(cid, "drive-reported", "FAIL" if problem else "PASS",
+                    problem or "synthetic controls only, no physical timing credit", ["pt.json"])
+        return
     if kind == "w0a":
         values = [t.get("verdict") for t in trials]
         verdict = "PASS" if values and all(v == "PASS" for v in values) and len({t.get("order") for t in trials}) == 1 else \
@@ -1695,6 +1850,14 @@ def table_entries(cid, address):
     sentinel = case.get("sentinels", {}).get(address, 100)
     for n in range(1, 17):
         target, rpm = (table["step"] * n, table["rpm"]) if n <= 8 else (sentinel, W0_OTHER_RPM)
+        if cid in COMPARISONS:
+            words = comparison_table(cid, address, 0, W0_GUARD)[n]
+            target, rpm = signed(words[3:]), words[0]
+            add("records.position.acceleration", words[1], n)
+            add("records.position.deceleration", words[2], n)
+            if cid == "P7" and 2 <= n <= 8:
+                add("records.start", 60, n)
+                add("records.start", 180, n)
         if cid == "W0a":
             target, rpm = (W0_ORDER0, W0_RPM) if n == 1 else (100, W0_OTHER_RPM)
         if n == 1:
@@ -1772,6 +1935,13 @@ def plan(args, baseline, facts):
     refusals = []
     if "P2r" in args.cases:
         refusals.append(refusal)
+    if len(args.cases) == 1 and args.cases[0] in COMPARISONS:
+        cid = args.cases[0]
+        bounds["comparison"] = dict(synthetic_only=True, stop_margin=W0_GUARD, observation_ms=10000,
+                                    watch_ms=2000, order=comparison_order(cid), max_pulses_per_arm=1,
+                                    table=comparison_table(cid, args.address, 0, W0_GUARD))
+        commands.extend(["check fresh selected slot and START before each arm, hold through OFF plus 50 ms",
+                         "verify standstill and exact serial return, restore START before next selection"])
     if "P12" in args.cases:
         refusals.append("P12: match all five words at 2500 rpm, then require arm refusal without TX, operation or any output ON")
     if refusals:

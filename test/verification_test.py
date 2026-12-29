@@ -127,6 +127,23 @@ class VerificationFailures(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, "missing or wrong native test"):
                         verify.check_inventory(root, wrong, build)
 
+    def test_hil_requires_both_native_owners_in_order(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            listing, build = self.inventory(root)
+            script = root / "test/hil_campaign_test.py"
+            script.touch()
+            suffix = ".exe" if verify.os.name == "nt" else ""
+            fixtures = [str(build / (name + suffix)) for name in ("hil_arduino", "hil_idf")]
+            command = [sys.executable, str(script)]
+            listing["tests"].append({"name": "hil_campaign", "command": command})
+            for args in ([], fixtures[::-1], fixtures[:1] * 2):
+                command[2:] = args
+                with self.subTest(args=args), self.assertRaisesRegex(RuntimeError, "HIL campaign"):
+                    verify.check_inventory(root, listing, build)
+            command[2:] = fixtures
+            verify.check_inventory(root, listing, build)
+
     def test_persistence_harness_requires_both_frontends(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

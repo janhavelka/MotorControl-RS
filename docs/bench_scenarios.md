@@ -18,6 +18,7 @@ The demonstration exits zero when both expected outcomes match.
 To prepare and execute a selection separately, use these modes.
 
 ```text
+python scripts/hil.py --list
 python scripts/hil.py --plan
 python scripts/hil.py --prepare SELECTION.json --out PLAN.json
 python scripts/hil.py --rehearse PLAN.json --out NEW_DIRECTORY
@@ -32,10 +33,50 @@ runner issue commands. A mismatch fails the step. The plan binds the
 tape bytes, reviewed inputs and checked-out sources. Use a fresh plan
 and output directory for each diagnostic run.
 
-The smoke adapter selects one velocity trial with a 30-second budget.
-Supply `relay_used` with integer totals for `relay1` and `relay2` and
-select all three ESS probes, standstill checks and stop checks first.
-Its report separates smoke credit from the K1 and K2 workloads.
+For full owner transcripts, build the native targets and run the first
+campaign below. Use the other two commands for isolated controls and K1.
+Adjust the native build path and executable suffix for your platform.
+
+```text
+cmake --build build/native --target hil_arduino hil_idf
+python test/hil_campaign_test.py build/native/hil_arduino.exe build/native/hil_idf.exe --replay-out build/ess20-owners
+python test/hil_campaign_test.py build/native/hil_arduino.exe build/native/hil_idf.exe --controls --replay-out build/ess20-controls
+python test/hil_campaign_test.py build/native/hil_arduino.exe build/native/hil_idf.exe --k1 --replay-out build/ess20-long
+```
+
+The harness first records the native fake UARTs. It calls the same
+`hil.py` preparation and rehearsal modes for a lost D1 reply and a
+separate diagnostic selection. Inspect `FRAMEWORK/failed.json` and
+`FRAMEWORK/diagnostic.json`, the matching `*-plan.json` files and
+`FRAMEWORK/{failed,diagnostic}/campaign.json`. K1 creates several GiB
+of evidence per framework in both capture and replay. Use local storage.
+Each selection uses its own exact executable hash. Never substitute a
+board image for a native test executable.
+
+An ESS action selection starts with B01 on 1, 2 and 4, standstill on
+each, WB19 D1, WB04 H06 and three addressed stop checks. Use `relations`
+keyed by trial ID for the exact member, start word, configuration, layout
+and labelled synthetic minimum and activation evidence. These test
+inputs cannot establish an rpm limit or activation on the actual bench.
+P4, P6 and P7 are synthetic controls only. Physical retrigger is refused.
+The ordinary starting speed at 0x0020 has its own setter and inverse.
+
+Supply `relay_used` with integer totals for `relay1` and `relay2` at
+least 120 and 500. The smoke adapter requires one velocity trial in
+30 seconds. The fourteen individual `ESS/workload/control/NAME` cases
+use a 120-second limit for one completion each. Neither earns duration
+credit. Select `ESS/workload/K1` last after smoke. Provide one gzip
+JSONL tape per expanded `ESS/wb20/NAME` in the plan. Each starts with
+the four identity fields and contains timed TX/RX exchanges. All 14
+segments need at least 2,100 active seconds each. PT runs last so its
+relay use carries into the next selection's input totals.
+
+Select `ESS/workload/K2/standard` and `ESS/workload/K2/extended` after
+smoke. K2 uses the stress client's typed request and reply stream with
+a simulated clock, separate RAM and simulated reset events. The two
+one-hour comparison mixes exclude home. The workload grader checks
+health samples, stations, reset interlocks, completion and restoration.
+Report the first failure even when a fresh diagnostic run succeeds.
 
 Rehearsal exit 0 means the selected synthetic steps completed. Exit 1
 means preparation or input verification failed. Exit 2 means execution,

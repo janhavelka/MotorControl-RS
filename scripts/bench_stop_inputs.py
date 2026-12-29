@@ -15,7 +15,7 @@ and nothing else can explain the stop; otherwise it names what is missing.
 """
 import random
 import statistics
-import time
+import bench_clock as time
 
 import bench_outputs as bench_out
 import bench_group

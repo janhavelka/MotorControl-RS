@@ -28,7 +28,7 @@ power cycle: no later motion case runs in the same invocation.
 """
 import random
 import re
-import time
+import bench_clock as time
 
 import bench_probe as probe
 import bench_records as records

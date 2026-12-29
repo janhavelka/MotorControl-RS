@@ -1027,8 +1027,10 @@ an acknowledgement is not completed motion. The [backlog](backlog.md) and
 
 ## Starting and ending a test session
 
-The [stage 20 rehearsal](reports/2026-12-29_ess_20.md) uses memory-only
-transcripts. Put its outputs outside `build/bench`. The stage 21 candidate
+The [stage 20 rehearsal](reports/2026-12-29_ess_20.md) uses native fake
+devices and synthetic transcripts. Put its outputs outside `build/bench`.
+Its synthetic minimum, activation and reset data cannot admit a real
+drive or change the physical relay totals. The stage 21 candidate
 and the separately admitted stage 12 campaign are required before physical
 work. The [replay instructions](bench_scenarios.md#offline-hil-replay) cover
 the current host scope.

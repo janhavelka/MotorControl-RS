@@ -2,8 +2,9 @@
 
 from collections import deque
 from contextlib import contextmanager, redirect_stdout
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
+import gzip
 import json
 import math
 from pathlib import Path
@@ -12,12 +13,14 @@ import subprocess
 import sys
 
 import bench_probe as probe
+import bench_clock
 import bench_records as records
 import bench_multi as multi
 import bench_scenarios as scenarios
 import bench_soak_wired as soak
 import bench_stress as stress
 import hil_stress
+import hil_soak
 
 ROOT = Path(__file__).resolve().parents[1]
 FRAMEWORKS = ("arduino", "idf")
@@ -54,6 +57,7 @@ ROUTES = {
     "ESS/wb04/H09": Route("ESS", "H09", "folder", 1, "baseline-capture", wired="04",
                           options=("--reason", "check", "--prompt", "04")),
     "ESS/wb17/S0": Route("ESS", "S0", "folder", 1, "comm-persistence", wired="17"),
+    "ESS/wb15/start-speed": Route("ESS", "start-speed", "setting", 1, "profile.start-speed", action=True),
     **{f"ESS/wb19/{case}": Route("ESS", case, "multi", 1, case, "drive-reported", "19")
        for case in ("D1", "D2", "D3")},
     **{f"ESS/wb19/{case}": Route("ESS", case, "multi", 1, "MOTION", "drive-reported", "19",
@@ -85,11 +89,11 @@ def folder_routes():
     families = {v: k for k, v in scenarios.bench_starts.FAMILIES.items()}
     for case, spec in scenarios.bench_starts.CASES.items():
         if case != "R":
-            folder("09", case, families[spec["family"]], 1,
+            folder("09", case, families[spec["family"]], scenarios.bench_starts.OWNER,
                    "--evidence-mib", "64", "--evidence-records", "200000")
     for case in scenarios.bench_lim.CASES:
         if case not in ("L1", "L9"):
-            folder("11", case, "limits", 4, "--over-limit", "0")
+            folder("11", case, "limits", 4, "--over-limit", str(scenarios.bench_lim.CASES[case].get("over_limit", 0)))
     for case in scenarios.bench_sw.CASES:
         # Wired bench 12 measured bounds, with H0 retained as its own trial.
         folder("12", case, "switch", 4 if case in ("H12", "H13") else 1, "--search", "16",
@@ -97,7 +101,8 @@ def folder_routes():
                "--evidence-mib", "64", "--evidence-records", "200000")
     for case in scenarios.bench_pt.CASES:
         if case not in ("W0a", "P2", "P9", "P9s", "P10"):
-            folder("13+21", case, "pt-segments", 1, "--evidence-mib", "64", "--evidence-records", "200000")
+            folder("13+21", case, "pt-segments", 4 if case == "P7" else 1,
+                   "--evidence-mib", "64", "--evidence-records", "200000")
     for wired, procedure, module in (("14", "velocity-jog-pv", scenarios.bench_velocity),
                                      ("15", "control-tuning", scenarios.bench_tuning),
                                      ("16", "alarms-failures", scenarios.bench_alarms)):
@@ -108,6 +113,23 @@ def folder_routes():
 
 
 folder_routes()
+VARIANTS = {}
+for key, route in list(ROUTES.items()):
+    if route.procedure == "switch":
+        if route.case in ("H8", "H9"):
+            option, choices = "--choices", range(12)
+        else:
+            option, choices = "--methods", scenarios.bench_sw.CASES[route.case]["methods"]
+        for choice in choices:
+            VARIANTS[f"{key}/{option[2:]}-{choice}"] = replace(route, options=(*route.options, option, str(choice)))
+    elif route.procedure == "stop-inputs":
+        for function in scenarios.bench_stop.CASES[route.case]["functions"]:
+            VARIANTS[f"{key}/function-{function}"] = replace(route, options=("--function", str(function), *route.options[2:]))
+ROUTES.update(VARIANTS)
+for key, name in zip(hil_soak.SEGMENTS, soak.CASES):
+    ROUTES[key] = Route("ESS", name, "soak", soak.starts.OWNER, name, "drive-reported", "20", action=True)
+for key, name in zip(hil_soak.CONTROLS, soak.CASES):
+    ROUTES[key] = Route("ESS", name, "soak", soak.starts.OWNER, "control", "drive-reported", "20", action=True)
 REQUIRED = {"ESS": tuple(f"ESS/B01/{a}" for a in (1, 2, 4)),
             "LC57BK": ("LC57BK/12A/Q1",), "TL57": ("TL57/12/3",)}
 PROBE = {"ESS": ("probe", "ess_rs", "raw_model"), "LC57BK": (
@@ -191,6 +213,11 @@ class Tape:
         rows = value["exchanges"]
         if not isinstance(rows, list) or not rows or len(rows) > MAX_EXCHANGES:
             raise ValueError(f"{route}: replay needs a bounded nonempty set of exchanges")
+        self.validate_rows(route, rows)
+        self.initialize(rows)
+
+    @staticmethod
+    def validate_rows(route, rows):
         for row in rows:
             if (not isinstance(row, dict) or set(row) - {"ticks"} != {"tx", "rx"}
                     or not isinstance(row["tx"], str) or not re.fullmatch(r"@[0-9]{1,10} [^\r\n]{1,1024}", row["tx"])
@@ -211,6 +238,8 @@ class Tape:
                     last = tick[1]
                 if last != len(row["rx"]):
                     raise ValueError(f"{route}: incomplete replay ticks")
+
+    def initialize(self, rows):
         self.rows, self.index, self.buffer = rows, 0, bytearray()
         self.ticks = deque()
         self.clock = Clock()
@@ -263,7 +292,106 @@ class Tape:
         return self.index == len(self.rows) and not self.buffer and not self.ticks
 
 
+class SegmentTape(Tape):
+    """K1 has one gzip stream per segment, with one bounded exchange per line."""
+    def __init__(self, artifact_info, *, route, framework, fixture, image):
+        self.initialize([])
+        self.file = artifact_info
+        self.identity = dict(case=route, framework=framework, fixture=fixture, image=image)
+        self.stream = None
+        self.count = 0
+        self.finished = False
+        with gzip.open(self.file["path"], "rb") as stream:
+            self.header(stream)
+
+    def header(self, stream):
+        if hil_stress.line(stream) != self.identity:
+            raise ValueError("K1 tape identity differs")
+
+    def write(self, data):
+        if self.closed or self.count >= MAX_EXCHANGES or self.buffer or self.ticks:
+            raise probe.BenchError("outside K1 tape or incomplete prior interval")
+        if self.stream is None:
+            if artifact(self.file["path"]) != self.file:
+                raise probe.BenchError("K1 segment changed after admission")
+            self.stream = gzip.open(self.file["path"], "rb")
+            self.header(self.stream)
+        raw = self.stream.readline(hil_soak.MAX_ROW + 1)
+        if (len(raw) > hil_soak.MAX_ROW or not raw.endswith(b"\n")
+                or self.stream.tell() > 2 * 1024**3):
+            raise probe.BenchError("missing or oversized K1 exchange")
+        row = decode(raw)
+        if not isinstance(row, dict) or not row.get("ticks"):
+            raise probe.BenchError("missing K1 device clock")
+        self.rows = [row]
+        self.validate_rows(self.identity["case"], self.rows)
+        self.count += 1
+        self.index = 0
+        return super().write(data)
+
+    def close(self):
+        if self.stream and not self.closed:
+            try:
+                self.finished = self.stream.read(1) == b"" and super().complete()
+            finally:
+                self.stream.close()
+                self.closed = True
+        super().close()
+
+    def complete(self):
+        return self.finished and self.count > 0
+
+
 RECORD_OWNERS = ("folder", "multi", "soak")
+
+
+def setting_plan(route, relations):
+    baseline = records.load_baseline()
+    if (not isinstance(relations, list) or len(relations) != 1 or not isinstance(relations[0], dict)
+            or not str(relations[0].get("evidence")).startswith("synthetic:")):
+        raise ValueError("the ordinary start word requires one synthetic source on the same drive")
+    entry = dict(drive=route.address, key=route.procedure, index=None, candidate=0)
+    facts = {str(route.address): dict(configure={}, start_speed_relation=relations[0])}
+    steps, refusal = records.plan_entry(baseline, entry, "21", facts, restore=False)
+    inverse = records.restoration_plan(baseline, [entry], "21", facts)
+    if refusal or not inverse["admissible"] or len(inverse["steps"]) != 2 or steps[0]["expected_prior"] != 30:
+        raise ValueError("start word requires a checked prior, exact inverse and matching relation")
+    return dict(relations=relations, procedure_plan=json.loads(encoded(dict(
+        forward=steps[0], inverse=inverse, prepared_stop="addressed fast stop", motion=False,
+        evidence="native 0x0020 prior, readback, inverse and renewed relation only"))))
+
+
+def run_setting(route, step, tape, publish):
+    console = probe.Console(tape, clock=tape.clock, sleeper=tape.sleep, on_event=publish)
+    timeout, address = step["timeout_s"], route.address
+    console.identify(timeout_s=timeout)
+    records.use_drive(console, address, timeout_s=timeout)
+    initial = checked_standstill(console, address, timeout)[-1]
+    binding = records.read_binding(initial, address)
+    # Check the prior and both directions again before issuing the setting.
+    plan = setting_plan(route, step["relations"])["procedure_plan"]
+    if plan != step["procedure_plan"]:
+        raise probe.BenchError("changed setter plan")
+    forward = plan["forward"]
+    attempt = records.apply_write(console, forward, timeout_s=timeout, binding=binding)
+    reply = attempt["reply"]
+    if not attempt["written"] or attempt["uncertain"] or reply["operation_id"] <= initial["operation_id"]:
+        raise probe.BenchError("start word unresolved, no replay")
+    records.read_binding(reply, address, binding)
+    current, _ = records.readback(console, forward, timeout_s=timeout)
+    if current != forward["target"]:
+        raise probe.BenchError("ordinary start word readback differs")
+    stopped = checked_standstill(console, address, timeout, prior=reply)[-1]
+    returned = records.restore(console, plan["inverse"], binding=binding, timeout_s=timeout)
+    if (len(returned) != 2 or not returned[0]["written"] or returned[0]["before"] != current
+            or any(r["drive"] != address or r["restored"] is not True or r["uncertain"]
+                   or r["ending"] != forward["expected_prior"] for r in returned)):
+        raise probe.BenchError("ordinary start word restoration or relation unconfirmed")
+    final = checked_standstill(console, address, timeout, prior=stopped)[-1]
+    if initial["state_blocks"][2]["position_words"] != final["state_blocks"][2]["position_words"]:
+        raise probe.BenchError("position changed during setting trial")
+    return dict(readback=current, source=initial["operation_id"], setter=reply["operation_id"],
+                restoration=returned, ending=final["operation_id"], activation="unknown", persistence="unknown")
 
 
 def folder_arguments(route, image_path, commit, path, relay_used=None, relations=None):
@@ -273,14 +401,20 @@ def folder_arguments(route, image_path, commit, path, relay_used=None, relations
         args = multi.arguments(common + ["--group", route.procedure, *route.options])
     elif route.owner == "soak":
         relay_arg = ",".join(f"{r}={relay_used[r]}" for r in stress.RELAYS)
-        return soak.arguments(common + ["--case-id", "smoke", "--cases", "1", "--only", route.procedure,
-                                        "--duration", str(SMOKE_SECONDS), "--relay-used", relay_arg])
+        if route.case == "smoke":
+            args = soak.arguments(common + ["--case-id", "smoke", "--cases", "1", "--only", route.procedure,
+                                            "--duration", str(SMOKE_SECONDS), "--relay-used", relay_arg])
+            args.check_health = hil_stress.check_health
+        else:
+            args = hil_soak.arguments(common, route.case, relay_arg, control=route.procedure == "control")
     else:
         selector = ["--case" if route.wired in ("04", "06", "07") else "--cases", route.case]
         if route.procedure == "pt-segments" and route.case in ("P3", "P3s"):
             selector.insert(1, "P1" if route.case == "P3" else "P11")
         args = scenarios.arguments(common + ["--scenario", route.procedure, "--address", str(route.address),
-                                             *selector, *route.options])
+                                             *selector, *route.options], synthetic_pt=True)
+    if route.owner == "soak" and relations is None:
+        hil_soak.set_relations(args, {})
     if relations is not None:
         if not isinstance(relations, list) or not 1 <= len(relations) <= 3:
             raise ValueError("use one synthetic relation per qualified member")
@@ -291,7 +425,9 @@ def folder_arguments(route, image_path, commit, path, relay_used=None, relations
                     or not str(row.get("evidence")).startswith("synthetic:")):
                 raise ValueError("invalid or duplicate synthetic member evidence")
             members[address] = row
-        if (route.procedure in ("MOTION", "input-start-shared") or
+        if route.owner == "soak":
+            hil_soak.set_relations(args, members)
+        elif (route.procedure in ("MOTION", "input-start-shared") or
                 (route.procedure == "stop-inputs" and args.case in ("G1", "G2"))):
             args.group_relations = members
         elif len(members) == 1 and route.address in members:
@@ -323,7 +459,8 @@ def nested_plan(route, image, commit, relay_used, relations=None):
         plan = scenarios.folder_plan(args, baseline)
     restore = plan["restoration_plan"]
     if "position_hold" in plan["bounds"] or restore["admissible"] is not True or restore["refused"]:
-        raise ValueError(f"{route.case}: nested plan has an unresolved prerequisite or inverse")
+        reason = plan["bounds"].get("position_hold") or "; ".join(r["reason"] for r in restore["refused"])
+        raise ValueError(f"{route.case}: unresolved prerequisite or inverse: {reason}")
     # Normalize integer keys the same way as the record writer.
     procedure = json.loads(json.dumps(plan, allow_nan=False))
     return {"record": path, "procedure_plan": procedure, "relay_used": relay_used, "relations": relations}
@@ -341,8 +478,18 @@ def make_plan(selection, inventory):
     profile = FIXTURES[fixture]
     ids, paths = selection["cases"], selection["tapes"]
     if (not isinstance(ids, list) or not 1 <= len(ids) <= MAX_CASES or
-            not all(isinstance(k, str) for k in ids) or len(set(ids)) != len(ids)
-            or not isinstance(paths, dict) or set(paths) != set(ids)):
+            not all(isinstance(k, str) for k in ids) or len(set(ids)) != len(ids)):
+        raise ValueError("select distinct cases and one tape for each case")
+    selected = ids
+    if hil_soak.CAMPAIGN in ids:
+        if ids[-1] != hil_soak.CAMPAIGN or "ESS/workload/smoke" not in ids:
+            raise ValueError("K1 requires a preceding smoke and must end this selection")
+        ids = [*ids[:-1], *hil_soak.SEGMENTS]
+    elif set(ids).intersection(hil_soak.SEGMENTS):
+        raise ValueError("select K1 with all fourteen segments")
+    if hil_soak.CONTROLS[-1] in ids and ids[-1] != hil_soak.CONTROLS[-1]:
+        raise ValueError("end the selection after the PT control and carry forward measured relay totals")
+    if not isinstance(paths, dict) or set(paths) != set(ids) or len(set(ids)) != len(ids):
         raise ValueError("select distinct cases and one tape for each case")
     relations = selection.get("relations", {})
     if not isinstance(relations, dict) or relations.keys() - set(ids):
@@ -354,9 +501,9 @@ def make_plan(selection, inventory):
         if key not in ROUTES:
             raise ValueError(f"{key}: {info['reason']}")
     required = list(REQUIRED[profile])
-    if profile == "ESS" and any(ROUTES[key].owner in (*RECORD_OWNERS, "stress") for key in ids):
+    if profile == "ESS" and any(ROUTES[key].owner in (*RECORD_OWNERS, "stress", "setting") for key in ids):
         required.extend(f"ESS/standstill/{a}" for a in (1, 2, 4))
-    with_smoke = any(ROUTES[key].owner == "soak" for key in ids)
+    with_smoke = "ESS/workload/smoke" in ids
     if any(ROUTES[key].owner == "stress" for key in ids):
         if not with_smoke or any(ids.index(key) < ids.index("ESS/workload/smoke")
                                  for key in ids if ROUTES[key].owner == "stress"):
@@ -365,7 +512,8 @@ def make_plan(selection, inventory):
     if any(ROUTES[key].action for key in ids):
         required.extend(("ESS/wb19/D1", "ESS/wb04/H06"))
         required.extend(f"ESS/stop-check/{a}" for a in (1, 2, 4))
-    if with_smoke:
+    uses_relays = with_smoke or bool(set(ids).intersection(hil_soak.CONTROLS))
+    if uses_relays:
         if (not isinstance(relay_used, dict) or set(relay_used) != set(stress.RELAYS)
                 or any(type(n) is not int or not 0 <= n < stress.RELAY_BUDGET for n in relay_used.values())):
             raise ValueError("smoke requires stated relay totals with remaining budget")
@@ -386,15 +534,24 @@ def make_plan(selection, inventory):
     for index, key in enumerate(ids, 1):
         route = ROUTES[key]
         path = Path(paths[key]).resolve(strict=True)
-        raw = read_bounded(path, remaining)
-        remaining -= len(raw)
-        tape = {"path": str(path), "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw)}
-        adapter = hil_stress.Console if route.owner == "stress" else Tape
-        tapes.append(adapter(raw, route=key, framework=framework, fixture=fixture, image=image["sha256"]))
+        identity = dict(route=key, framework=framework, fixture=fixture, image=image["sha256"])
+        if key in hil_soak.SEGMENTS:
+            if path.stat().st_size > 512 * 1024**2:
+                raise ValueError("oversized K1 recording")
+            tape = artifact(path)
+            tapes.append(SegmentTape(tape, **identity))
+        else:
+            raw = read_bounded(path, remaining)
+            remaining -= len(raw)
+            tape = {"path": str(path), "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw)}
+            adapter = hil_stress.Console if route.owner == "stress" else Tape
+            tapes.append(adapter(raw, **identity))
         extra = (nested_plan(route, image, source["commit"], relay_used if route.owner == "soak" else None,
                              relations.get(key))
                  if route.owner in RECORD_OWNERS else {})
-        if key in relations and (not extra or not extra["relations"] or route.owner == "soak"):
+        if route.owner == "setting":
+            extra = setting_plan(route, relations.get(key))
+        if key in relations and (not extra or not extra["relations"]):
             raise ValueError("unexpected relation")
         if route.owner == "stress":
             _, spec = hil_stress.arguments(route.procedure, "stress", relay_used)
@@ -406,9 +563,9 @@ def make_plan(selection, inventory):
                                  if route.owner == "stop" else ["identify console"]),
                           cleanup=["release retained result", "close synthetic transport"],
                           repetitions=B01_COUNT if route.case == "B01" else 1, timeout_s=3, tape=tape))
-    normalized = dict(fixture=fixture, framework=framework, image=image["path"], cases=ids,
+    normalized = dict(fixture=fixture, framework=framework, image=image["path"], cases=selected,
                       tapes={s["id"]: s["tape"]["path"] for s in steps})
-    if with_smoke:
+    if uses_relays:
         normalized["relay_used"] = relay_used
     if relations:
         normalized["relations"] = relations
@@ -416,7 +573,7 @@ def make_plan(selection, inventory):
                 image=image, steps=steps, source=source, selection=normalized, live_authorized=False,
                 omitted=[dict(info, id=key, reason=info["reason"] or "Not selected for this run.")
                          for key, info in inventory["cases"].items()
-                         if info["profile"] == profile and key not in ids])
+                         if info["profile"] == profile and key not in ids and key not in selected])
     return {**plan, "plan_sha256": hashlib.sha256(encoded(plan)).hexdigest()}, tapes
 
 
@@ -503,25 +660,9 @@ def grade_smoke(path, relay_used):
     if len(lines) != 1:
         raise probe.BenchError("expected exactly one smoke case record")
     case = decode(lines[0])
-    detail = case["velocity_case"]
-    address = detail["address"]
-    run = detail.get("run") or {}
-    source = detail.get("source") or {}
-    final = detail.get("final") or {}
-    if (case["credited"] is not True or case["error"] is not None or case["problems"]
-            or case["case"] != "velocity" or address not in soak.VELOCITY_DRIVES
-            or case.get("outputs_off") is not True or detail.get("verified") is not True
-            or detail.get("attempted") is not True or detail["inverse"]["ok"] is not True
-            or source["address"] != address or len(source["words"]) != 3 or source["words"] != final["words"]
-            or not source["operation_id"] < run["operation_id"] < final["operation_id"]
-            or soak.velocity_problems("velocity", detail) or run["terminal"]["address"] != address
-            or run["outcome"] != "observed" or run["duration_ms"] != soak.VELOCITY_MS
-            or run["rpm"] != detail["rpm"] or abs(run["rpm"]) not in soak.VELOCITY_RPM
-            or not any(s["address"] == address and s["speed"] == run["rpm"] for s in run["samples"])
-            or len(run["settle"]["samples"]) < 2 or run["settle"]["moving"] is not False
-            or set(case["stopped_before_restore"]) != {"1", "2", "4"}):
-        raise probe.BenchError("smoke lacks member or observed case evidence")
-    return {"completed": 1, "active_s": summary["active_s"], "member": case["velocity_case"]["address"],
+    member = hil_soak.velocity_member(case)
+    health = hil_stress.grade_health(path, 1, hil_soak.HEALTH_EVERY)
+    return {"completed": 1, "active_s": summary["active_s"], "member": member, "health": health,
             "relay_ops": summary["relay_ops"], "workload_credit": False}
 
 
@@ -550,7 +691,8 @@ def run_recorded_case(route, step, tape, out, index, image, commit):
             connection.close()
 
     # The nested clients use their normal preflight, report and exit graders.
-    with (out / f"{index:03d}.runner.log").open("x", encoding="utf-8") as log, redirect_stdout(log):
+    with ((out / f"{index:03d}.runner.log").open("x", encoding="utf-8") as log, redirect_stdout(log),
+          bench_clock.using(tape.clock, tape.sleep)):
         if route.owner == "folder":
             code = scenarios.run_folder(args, check_board=board, port_opener=opening,
                                         clock=tape.clock, sleeper=tape.sleep)
@@ -603,14 +745,20 @@ def run_step(step, tape, out, index, plan, row):
         for key in ("identity_problem", "baseline_problem"):
             if key in row["result"]:
                 raise probe.BenchError(row["result"][key])
-        if route.owner == "soak":
+        if step["id"] in hil_soak.SEGMENTS:
+            row["result"]["segment"] = hil_soak.grade(out / row["record"], route.case, step["relay_used"], read_json)
+        elif step["id"] in hil_soak.CONTROLS:
+            row["result"]["control"] = hil_soak.grade(out / row["record"], route.case, step["relay_used"],
+                                                       read_json, control=True)
+        elif route.owner == "soak":
             row["result"]["smoke"] = grade_smoke(out / row["record"], step["relay_used"])
     else:
         path = out / f"{index:03d}.jsonl"
         row["trace"] = path.name
         with path.open("x", encoding="utf-8", newline="\n") as stream:
             publish = probe.Evidence(stream, clock=tape.clock, max_records=MAX_EXCHANGES, max_bytes=MAX_TAPE_BYTES)
-            run = run_probe if route.owner == "probe" else run_standstill
+            run = {"probe": run_probe, "setting": run_setting, "standstill": run_standstill,
+                   "stop": run_standstill}[route.owner]
             row["result"] = run(route, step, tape, publish)
             if publish.exhausted:
                 raise probe.BenchError("exhausted trace")
@@ -634,6 +782,7 @@ def execute(plan, out, inventory):
     rows = [dict(id=step["id"], step_id=step["step_id"], case=step["case"], address=step["address"],
                  verdict="NOT RUN", reason="previous step failed") for step in plan["steps"]]
     status = 0
+    segments, workloads = [], {}
     try:
         for index, (step, tape, row) in enumerate(zip(plan["steps"], tapes, rows), 1):
             progress = out / f"{index:03d}.started.json"
@@ -642,6 +791,12 @@ def execute(plan, out, inventory):
                 row.pop("reason")
                 write_new(progress, {"step_id": step["step_id"], "plan_sha256": plan["plan_sha256"]})
                 run_step(step, tape, out, index, plan, row)
+                if step["id"] in hil_soak.SEGMENTS:
+                    segments.append(row["result"]["segment"])
+                    if step["id"] == hil_soak.SEGMENTS[-1]:
+                        workloads["K1"] = hil_soak.aggregate(segments)
+                elif step["owner"] == "stress":
+                    workloads[step["case"]] = row["result"]
                 tape.close()
                 row["transport_closed"] = tape.closed
                 write_new(out / f"{index:03d}.result.json", dict(row, verdict="PASS"))
@@ -664,7 +819,7 @@ def execute(plan, out, inventory):
                       source=plan["source"], image=plan["image"], physical_credit=False,
                       ok=status == 0 and len(rows) == len(plan["steps"]) and all(r["verdict"] == "PASS" for r in rows),
                       first_failed_step=next((r["step_id"] for r in rows if r["verdict"] == "FAIL"), None),
-                      steps=rows, omitted=plan["omitted"])
+                      steps=rows, omitted=plan["omitted"], workloads=workloads)
         try:
             write_new(out / "campaign.json", report)
         except OSError as error:

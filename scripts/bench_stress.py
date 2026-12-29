@@ -670,6 +670,9 @@ class Run:
         other = self.random.choice(others)
         fields = self.read_other(other)
         self.counts["cross_read"] += 1
+        if hasattr(self, "peer_reads"):
+            self.peer_reads.append(dict(address=other, operation_id=self.read_ids.get(f"state {other}"),
+                                        fields=fields))
         known = self.positions.get(other)
         if other in getattr(self, "by_design", ()):
             if not alarm_free(fields):
@@ -1731,6 +1734,9 @@ class Run:
         self.health["relay_ops"] = self.relays.totals()
         with open(self.out / "health.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(dict(when=time.strftime("%H:%M:%S"), cases=self.completed, **self.health)) + chr(10))
+        check = getattr(self.args, "check_health", None)
+        if check:
+            check(self.health)
 
     def flood(self, count, stop_at=None, *, record=None):
         """Write numbered host requests. One fast stop replaces line stop_at."""
@@ -2087,6 +2093,7 @@ class Run:
                 continue
             name = self.active_case = self.random.choices(names, weights)[0]
             self.operations = []
+            self.peer_reads = []
             self.read_ids = {}
             # The preceding case has verified every stop and returned all sources.
             self.stops = {}
@@ -2114,7 +2121,7 @@ class Run:
                                profile=(self.profile_checks.get(self.address)
                                         if name not in ("home", "position_clear", "release_enable") else None),
                                reset_profiles=self.reset_profiles if name in RESET_CASES else None,
-                               read_ids=self.read_ids,
+                               read_ids=self.read_ids, peer_reads=self.peer_reads,
                                home=self.home_pins.get(self.address) if name == "home" else None)
                     with (self.out / "cases.jsonl").open("a", encoding="utf-8") as log:
                         log.write(json.dumps(row) + "\n")

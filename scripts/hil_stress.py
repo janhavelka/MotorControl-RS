@@ -4,7 +4,6 @@ import gzip
 import io
 import json
 import math
-from pathlib import Path
 
 import bench_probe as probe
 import bench_stress as stress
@@ -19,11 +18,13 @@ def arguments(mix, root, relays):
     args = stress.arguments(["--out", str(root), "--duration", "3600", "--seed", str(seed),
                              "--mix", mix, "--addresses", "1,2,4", "--wiring", "declared", "--cross-reads",
                              "--skip", "home", "--relay-used", ",".join(f"{r}={relays[r]}" for r in stress.RELAYS)])
+    args.check_health = check_health
     plan = stress.workload_plan(args, args.addresses)
     if plan["problems"] or len(plan["cases"]) != count:
         raise ValueError("K2 mix or relay admission failed")
     return args, dict(plan=plan, duration_s=args.duration, seed=seed, addresses=args.addresses,
-                      wiring=args.wiring, cross_reads=True, relay_used=relays, reset="simulated interlock only")
+                      wiring=args.wiring, cross_reads=True, relay_used=relays, reset="simulated interlock only",
+                      fixture_limit="Separate simulated RAM with start word 29. No evidence for drive 4 word 30.")
 
 
 def encode(value):
@@ -96,6 +97,44 @@ class Console:
         return self.closed and self.stream.read(1) == b""
 
 
+def check_health(sample):
+    """Reject the first contaminated sample, including a stall that has ended."""
+    drv = sample.get("drv", sample)
+    stats, memory = sample["stats"], sample["memory"]
+    stall = drv["usb_stall"]
+    outputs = sample["bench"]
+    if (not isinstance(stall, dict) or stall.get("active") is not False
+            or type(stall.get("count")) is not int or stall["count"] != 0
+            or any(type(drv[k]) is not int or drv[k] != 0 for k in (
+                "output_blocked", "output_short_writes", "input_dropped", "stop_evidence_overwritten"))
+            or stats.get("ok") is not True or memory.get("ok") is not True or memory.get("valid") is not True
+            or any(type(memory[k]) is not int or memory[k] <= 0 for k in ("internal_min", "stack_free_bytes"))
+            or any(type(stats[k]) is not int or stats[k] != 0 for k in ("capture_faults", "rx_errors", "timeouts"))
+            or type(stats["max_poll_gap_us"]) is not int or stats["max_poll_gap_us"] < 0
+            or stats["sample_gap_exceeded"] is not False or stats["cache_interrupted"] is not False
+            or set(outputs) != {"relay1", "relay2", "mosfet1", "mosfet2"}
+            or any(out["active"] is not False for out in outputs.values())):
+        raise probe.BenchError("missing or contaminated workload health evidence")
+
+
+def grade_health(root, completed, interval, last=None):
+    with (root / "health.jsonl").open("rb") as stream:
+        samples = []
+        for expected in [*range(interval, completed + 1, interval), completed]:
+            sample = line(stream)
+            if sample.pop("cases") != expected:
+                raise probe.BenchError("missing workload health sample")
+            sample.pop("when")
+            check_health(sample)
+            samples.append(sample)
+        if stream.read(1) or last is not None and encode(last) != encode(samples[-1]):
+            raise probe.BenchError("workload health summary differs from samples")
+    return dict(samples=len(samples), min_stack_bytes=min(s["memory"]["stack_free_bytes"] for s in samples),
+                min_internal_bytes=min(s["memory"]["internal_min"] for s in samples),
+                max_poll_gap_us=max(s["stats"]["max_poll_gap_us"] for s in samples),
+                trace_overwritten=max(s["stats"]["trace_overwritten"] for s in samples))
+
+
 def grade(root, spec, load):
     """Independently reconcile actual case rows, cleanup and elapsed active time."""
     data = load(root / "summary.json")
@@ -104,7 +143,10 @@ def grade(root, spec, load):
             or data["duration_met"] is not True or data["duration_s"] != spec["duration_s"]
             or data["case_limit"] is not None or data["seed"] != spec["seed"]
             or type(active) not in (int, float) or not math.isfinite(active) or active < 3600
-            or data["plan"] != spec["plan"] or data["addresses"] != spec["addresses"]
+            or encode(data["plan"]) != encode(spec["plan"]) or data["addresses"] != spec["addresses"]
+            or type(data["completed"]) is not int or not 1 <= data["completed"] <= 10000
+            or data["rest_s"] < 0 or data["elapsed_s"] + .5 < data["rest_s"] + active
+            or data["pauses"] or data["saturation"] or data["safety_stops"]
             or data["anomalies"] or data["usb_stalls"] or data["cleanup_errors"] or data["subdivision"]
             or data["counts"].get("cross_read", 0) <= 0 or data["usb"] != "off"
             or any(data[k] is not False for k in ("profile_due", "restore_pending", "home_due", "release_due"))
@@ -114,40 +156,60 @@ def grade(root, spec, load):
     if encode(data["relay_ops"]) != encode(expected):
         raise probe.BenchError("K2 relay accounting changed")
     by_case, by_member = Counter(), Counter()
+    last_request = peers = 0
     with (root / "cases.jsonl").open("rb") as rows:
         for i, raw in enumerate(rows, 1):
             if i > 10000 or len(raw) > MAX_LINE:
                 raise probe.BenchError("stress record bound")
             row = json.loads(raw, object_pairs_hook=probe.unique_object, parse_constant=probe.invalid_constant)
             member, name = row["address"], row["case"]
-            if (row["number"] != i or type(member) is not int or member not in spec["addresses"]
+            if (type(row["number"]) is not int or row["number"] != i or type(member) is not int or member not in spec["addresses"]
                     or name not in spec["plan"]["cases"] or row["home"] or row["subdivision"]
+                    or type(row["position"]) is not int or not row["read_ids"].get("state")
+                    or name != "mcu_reset" and not row["operations"]
+                    or (name == "stop_moving" or "interrupt" in name) and not row["stop"]
                     or row["stop"] and row["stop"]["confirmed"] is not True):
                 raise probe.BenchError("wrong K2 case, address or stop")
+            for operation in row["operations"]:
+                ident = operation["command_id"]
+                receipt = (operation["terminal"]["command_id"] if name in ("simple", "simple_boot")
+                           else operation["reply"]["_id"])
+                if (operation["address"] != member or type(ident) is not int or ident <= last_request
+                        or receipt != ident):
+                    raise probe.BenchError("stale or foreign K2 operation")
+                last_request = ident
             profile = row["profile"]
+            previous = 0
+            for peer in row["peer_reads"]:
+                other, ident = peer["address"], peer["operation_id"]
+                if (type(other) is not int or other not in spec["addresses"] or other == member
+                        or type(ident) is not int or ident <= previous
+                        or ident > row["read_ids"][f"state {other}"] or not stress.stationary(peer["fields"])
+                        or type(peer["fields"]["position"]) is not int):
+                    raise probe.BenchError("missing or stale K2 peer observation")
+                previous = ident
+                peers += 1
             if name not in ("position_clear", "release_enable") and (
                     not profile or profile["verified"] is not True or profile["pin"][0] != member
-                    or profile["readback"] != profile["pin"][2]):
+                    or profile["readback"] != profile["pin"][2] or profile["readback"][0] != 29):
                 raise probe.BenchError("K2 profile not verified on original member")
             if name in stress.RESET_CASES:
                 pins = row["reset_profiles"]
                 if (set(pins) != {"1", "2", "4"} or any(
                         pin["required"] is not False or str(pin["pin"][0]) != address
+                        or pin["pin"][2] != profile["readback"] or pin["pin"][1] <= 0 or pin["pin"][3] <= 0
+                        or type(pin["source_id"]) is not int or pin["source_id"] <= 0
+                        or type(pin["configuration_id"]) is not int or pin["configuration_id"] <= 0
                         for address, pin in pins.items())):
                     raise probe.BenchError("missing reset interlock or post-reset pin")
             by_case[name] += 1
             by_member[str(member)] += 1
     if (set(by_case) != set(spec["plan"]["cases"]) or sum(by_case.values()) != data["completed"]
+            or peers != data["counts"]["cross_read"]
             or set(by_member) != {"1", "2", "4"} or by_member != data["per_drive"]
             or any(data["counts"].get(name) != n for name, n in by_case.items())
             or sum(by_case[k] for k in stress.RESET_CASES) != data["counts"].get("reset_interlock", 0)):
         raise probe.BenchError("K2 case or station counts differ")
-    health = data["health"]
-    if (not health or not health["stats"].get("ok") or not health["memory"].get("ok")
-            or any(health[k] != 0 for k in ("output_blocked", "output_short_writes", "input_dropped",
-                                           "stop_evidence_overwritten", "usb_stall"))
-            or not set(stress.RELAYS).issubset(health["bench"])
-            or any(out["active"] is not False for out in health["bench"].values())):
-        raise probe.BenchError("missing or contaminated K2 health evidence")
+    health = grade_health(root, data["completed"], 100, data["health"])
     return dict(active_s=active, counts=by_case, per_drive=by_member, peer_reads=data["counts"]["cross_read"],
-                completed=data["completed"], relay_ops=data["relay_ops"], physical_credit=False)
+                completed=data["completed"], relay_ops=data["relay_ops"], health=health, physical_credit=False)

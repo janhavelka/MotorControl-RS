@@ -21,7 +21,7 @@ physical trial. Only S4 uses the planned soft-limit exit.
 Soft-limit cases use the production enable route. S5 remains excluded.
 """
 import random
-import time
+import bench_clock as time
 
 import bench_group
 import bench_position as readiness

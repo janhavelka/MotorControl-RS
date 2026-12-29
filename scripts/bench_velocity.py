@@ -17,7 +17,7 @@ console fails (wired bench 12 deviation 1). Pure analysis functions are
 unit-tested (``test/bench_velocity_test.py``).
 """
 import contextlib
-import time
+import bench_clock as time
 
 import bench_group
 import bench_input_starts as starts

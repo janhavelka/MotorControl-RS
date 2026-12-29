@@ -13,7 +13,7 @@ import json
 from pathlib import Path
 import random
 import re
-import time
+import bench_clock as time
 
 import bench_motion as motion
 import bench_outputs as bench_out
@@ -133,7 +133,7 @@ def _change(tokens):
             'candidate': int(value)}
 
 
-def arguments(argv=None):
+def arguments(argv=None, *, synthetic_pt=False):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', default='COM13')
     parser.add_argument('--out', type=Path, help='exclusive new summary/JSONL prefix')
@@ -314,7 +314,7 @@ def arguments(argv=None):
     if args.scenario == 'settings' and args.input_facts == 'segment':
         parser.error('the settings scenario states configure records only')
     if args.scenario in FOLDER_SCENARIOS:
-        _folder_arguments(parser, args)
+        _folder_arguments(parser, args, synthetic_pt=synthetic_pt)
         return args
     if args.stop_policy is not None and args.scenario not in ('angle', 'velocity', 'stop'):
         parser.error('--stop-policy requires angle, velocity or stop')
@@ -511,7 +511,7 @@ def run_scenario(console, args, record):
     record['workload_verified'] = True
 
 
-def _folder_arguments(parser, args):
+def _folder_arguments(parser, args, *, synthetic_pt=False):
     """Wired-bench scenarios: a run folder, an image and explicit, bounded inputs."""
     if args.leave_profile and not args.plan_only:
         parser.error('live trials require profile restoration; --leave-profile is for historical plans only')
@@ -675,6 +675,10 @@ def _folder_arguments(parser, args):
     if args.scenario == 'pt-segments':
         if not args.cases or any(c not in bench_pt.CASES for c in args.cases) or len(set(args.cases)) != len(args.cases):
             parser.error('pt-segments needs --cases from %s' % ', '.join(bench_pt.CASES))
+        if set(args.cases).intersection(bench_pt.COMPARISONS):
+            if ((not args.plan_only and not synthetic_pt) or len(args.cases) != 1
+                    or args.address != (4 if args.cases == ['P7'] else 1)):
+                parser.error('PT comparisons require one offline plan on the specified member')
         if args.image_level is None or int(args.image_level) < 12:
             parser.error('pt-segments needs --image-level 12 (W0 experimental image) or 13 (promoted targets)')
         if args.case is not None:
@@ -916,7 +920,8 @@ def _position_cases(args):
     if args.scenario == 'pt-segments':
         if (args.drives and list(args.drives) != [args.address]) or {'P9', 'P10', 'P9s'}.intersection(args.cases or []):
             return []
-        return [cid for cid in args.cases or [] if cid in ('P1', 'P5', 'P8', 'P11', 'G1', 'B1', 'W0b', 'W0c')]
+        return [cid for cid in args.cases or [] if cid in ('P1', 'P5', 'P8', 'P11', 'G1', 'B1', 'W0b', 'W0c',
+                                                           *bench_pt.COMPARISONS)]
     if args.scenario == 'stop-inputs':
         return [args.case] if bench_stop.CASES[args.case]['kind'] in (
             'move', 'absolute', 'width', 'race', 'serial', 'held') else []
@@ -4116,8 +4121,11 @@ def run_folder(args, *, port_opener=None, check_board=None, clock=None, sleeper=
     fields = dict(image=image, commit=commit, port=args.port, **plan)
     print(json.dumps({'scenario': args.scenario, 'effect': SCENARIOS[args.scenario], 'record': fields},
                      indent=1, default=str), flush=True)
+    comparison = args.scenario == 'pt-segments' and set(args.cases).intersection(bench_pt.COMPARISONS)
     if args.plan_only:
         return 0
+    if comparison and not (port_opener and check_board and clock and sleeper):
+        raise probe.BenchError('PT comparisons have no live route')
     if args.scenario == 'velocity-jog-pv' and all(bench_velocity.CASES[c]['kind'] == 'not-run' for c in args.cases):
         raise probe.BenchError('velocity cases refused before opening the port: ' +
                                '; '.join(bench_velocity.CASES[c]['reason'] for c in args.cases))

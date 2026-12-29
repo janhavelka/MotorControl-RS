@@ -22,7 +22,7 @@ interrupt times, and an interval is a bracket on the controller clock.
 import json
 import re
 import statistics
-import time
+import bench_clock as time
 
 import bench_group
 import bench_motion as motion
@@ -857,13 +857,13 @@ def inspect(live, session):
 
 
 def wait_phase(live, session, done, limit_s):
-    clock = getattr(live.console, "clock", time.monotonic)
+    clock = time.monotonic
     deadline = clock() + limit_s
     while True:
         s = inspect(live, session)
         if done(s) or clock() >= deadline:
             return s
-        getattr(live.console, "sleep", time.sleep)(0.05)
+        time.sleep(0.05)
 
 
 def compact(session):
@@ -996,7 +996,7 @@ def armed_trial(live, form, value, width_ms, *, group=False, hook=None, limit_s=
         trial["line_rows"] = line_rows_check(live.current, trial["isolation"]["rows"])
         on_us = (decided.get("source") or {}).get("on_us")
         trial["on_us"] = on_us
-        clock = getattr(live.console, "clock", time.monotonic)
+        clock = time.monotonic
         began = clock()
         timeline = []
         limit = limit_s or (width_ms / 1000.0 + 10.0)
@@ -1015,7 +1015,7 @@ def armed_trial(live, form, value, width_ms, *, group=False, hook=None, limit_s=
             if s["phase"] == "done" or clock() - began > limit:
                 break
             turn += 1
-            getattr(live.console, "sleep", time.sleep)(0.15)
+            time.sleep(0.15)
         trial["timeline"] = timeline
         final = inspect(live, session)
         trial["session"] = final

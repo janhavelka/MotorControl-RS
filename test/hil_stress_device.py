@@ -26,7 +26,12 @@ class Device:
             result = target(*args)
             if name == "send" and args[0] == "drv":
                 result.update(output_blocked=0, output_short_writes=0, input_dropped=0,
-                              stop_evidence_overwritten=0, usb_stall=0)
+                              stop_evidence_overwritten=0, usb_stall=dict(count=0, active=False))
+            if name == "send" and args[0] == "memory":
+                result.update(valid=True, internal_min=90000, stack_free_bytes=4096)
+            if name == "send" and args[0] == "stats":
+                result.update(capture_faults=0, rx_errors=0, timeouts=0, sample_gap_exceeded=False,
+                              cache_interrupted=False, max_poll_gap_us=26, trace_overwritten=0)
             if name == "send" and args[0] == "bench":
                 result.update(outputs=[dict(name=n, ons=0, active=False, off_reason="boot")
                                        for n in ("relay1", "relay2", "mosfet1", "mosfet2")])

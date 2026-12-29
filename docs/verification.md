@@ -149,8 +149,10 @@ row, except 04, 05, 06, 08 and 11 may retain their Blocked outcomes.
 Use `python scripts/hil.py --check` to validate the offline inventory
 and compare both image-specific stage 01 joins with their saved matrices.
 Use `python scripts/hil.py --plan` to inspect case coverage and refusals.
-CTest registers the `hil_runner` suite for synthetic transcripts, nested
-record exits and fail-stop behavior. See the [replay commands](bench_scenarios.md#offline-hil-replay).
+CTest registers `hil_runner` for transcripts, refusals and fail-stop behavior.
+`hil_campaign` uses both native owners with fake UARTs. It checks nested
+exits, records, the fourteen wired controls and both K2 mixes. The long
+K1 replay runs separately. See the [replay commands](bench_scenarios.md#offline-hil-replay).
 The promptset tests enforce
 the G0 queue 07, 19, 20, 21 before the separately selected physical
 campaign in 12. An inventory check cannot grant execution or qualification.

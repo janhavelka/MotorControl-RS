@@ -80,7 +80,8 @@ struct FakeBench final : BenchIo::Port {
             if (failOn) { view(v); return BenchIo::Result::FAILED; }
             auto& o = outputs[r.output];
             const bool was = o.active;
-            o.active = true; o.holdMs = r.holdMs; o.onUs = now(); o.dueUs = now() + r.holdMs * 1000ull;
+            o.active = true; o.holdMs = r.holdMs; o.dueUs = now() + r.holdMs * 1000ull;
+            if (!was) o.onUs = now();
             o.offReason = BenchIo::OffReason::NONE;
             if (!was) { ++o.ons; if (rising) rising(r.output); }
             if (failOnUnready) { v = BenchIo::View(); return BenchIo::Result::FAILED; }
@@ -118,6 +119,8 @@ struct Drive {
     bool velocityRun = false, afterInversion = false;
     uint8_t velocityTerminal = 0;
     int32_t velocityStep = 0;
+    int32_t velocityOrigin = 0, velocityRpm = 0;
+    uint64_t velocityStart = 0;
 };
 std::map<uint8_t, Drive> drives;
 std::vector<std::vector<uint8_t>> frames;
@@ -180,14 +183,28 @@ void startVelocity(Drive& d, uint8_t terminal) {
         speed = static_cast<int16_t>(d.regs[0x00C0 + 3 * (record - 1)]); d.lastRecord = record;
     }
     d.velocityStep = function == 9 ? 10 : function == 10 ? -10 : speed < 0 ? -10 : 10;
+    d.velocityOrigin = position(d);
+    d.velocityRpm = (d.velocityStep < 0 ? -1 : 1) * std::abs(static_cast<int>(speed));
+    d.velocityStart = hardware.time;
     d.velocityRun = true; d.velocityTerminal = terminal; ++d.starts;
 }
+void progressSerialMove(Drive& d);
 void edge(uint8_t output) {
     const auto terminal = static_cast<uint8_t>(bench.terminals[output]);
     for (auto& entry : drives) {
         auto& d = entry.second;
         const uint16_t function = d.regs[0x0041 + terminal];
         if (d.present && function == 7) startOn(d);
+        if (bench.simulatedAux && d.present && function == 7) {
+            d.runningReads = 0;
+            d.serialOrigin = position(d);
+            d.serialStart = hardware.time;
+        }
+        if (bench.simulatedAux && d.present && function == 5 && d.serialStart) {
+            progressSerialMove(d);
+            d.serialStart = 0;
+            d.regs[0x000C] = 0;
+        }
         if (d.present && function == 12) startPt(d);
         if (d.present && ((function >= 8 && function <= 10) || function == 13)) startVelocity(d, terminal);
     }
@@ -221,6 +238,12 @@ uint16_t readWord(Drive& d, uint16_t reg) {
         for (uint8_t t = 0; t < 4; ++t) stopped = stopped || (d.regs[0x0041 + t] == 5 && effectiveLevel(d, t));
         const bool edgePv = d.regs[0x0041 + d.velocityTerminal] == 13 && d.regs[0x0051] == 1;
         if (!stopped && (edgePv || effectiveLevel(d, d.velocityTerminal))) {
+            if (bench.simulatedAux) {
+                const auto elapsed = static_cast<int64_t>(hardware.time - d.velocityStart);
+                setPosition(d, static_cast<int32_t>(d.velocityOrigin + elapsed * d.velocityRpm / 60000));
+                d.regs[0x000C] = static_cast<uint16_t>(d.velocityRpm);
+                return 4;
+            }
             setPosition(d, position(d) + d.velocityStep); d.regs[0x000C] = 60; return 4;
         }
         d.velocityRun = false; d.regs[0x000C] = 0; return 1;
@@ -2729,7 +2752,7 @@ int simulatedConsole() {
     while (std::getline(std::cin, line)) {
         if (line.size() > 1024) return 2;
         const bool idle = !line.empty() && line[0] == '#';
-        const auto elapsed = idle ? std::stoul(line.substr(1)) : 20000ul;
+        const auto elapsed = idle ? std::stoul(line.substr(1)) : 5000ul;
         if (!elapsed || elapsed > 2000000) return 2;
         Serial.input = line.empty() || idle ? "" : line + "\n";
         Serial.output.clear();

@@ -30,7 +30,7 @@ reads, ``alarm-clear`` once. The state read has one position (``0x000A``),
 the encoder feedback in closed loop (p69); there is no separate command
 position, so the move's feedback change is compared with the +200 command.
 """
-import time
+import bench_clock as time
 
 import bench_input_starts as starts
 import bench_motion as motion

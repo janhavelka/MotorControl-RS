@@ -83,6 +83,11 @@ def check_inventory(root, listing, build):
             python_command(registered, path)
             if len(registered["command"]) != 4:
                 raise RuntimeError("idf_config requires compiler and compiler ID")
+        elif path.name == "hil_campaign_test.py":
+            python_command(registered, path)
+            fixtures = [(build / (name + suffix)).resolve() for name in ("hil_arduino", "hil_idf")]
+            if [Path(arg).resolve() for arg in registered["command"][2:]] != fixtures:
+                raise RuntimeError("wrong HIL campaign fixtures")
         elif path.name == "persistence_harness_test.py":
             python_command(registered, path)
             args = registered["command"][2:]

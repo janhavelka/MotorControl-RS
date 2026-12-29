@@ -122,6 +122,9 @@ def case_inventory(profiles):
             if (route.profile, route.case) != (profile, case) or reason:
                 raise ValueError(f"inconsistent route and case for {key}")
             state = "synthetic route"
+        elif key == rehearsal.hil_soak.CAMPAIGN:
+            state = "segmented synthetic workload"
+            fields["segments"] = rehearsal.hil_soak.SEGMENTS
         elif reason:
             state = "source refusal"
         else:
@@ -133,9 +136,33 @@ def case_inventory(profiles):
         filename = f"{script}.py"
         cases = registries(filename, registry)[registry]
         extra = {"04": ("H01", "H02", "H06", "H09"), "11": ("L5b", "S5", "L9", "S4/mode-1"),
-                 "12": ("H10",), "13+21": ("P4", "P6", "P7"), "19": ("broadcast",)}.get(wired, ())
+                 "12": ("H10",), "13+21": ("P4", "P6", "P7"), "15": ("start-speed",),
+                 "19": ("broadcast",)}.get(wired, ())
         for case in dict.fromkeys((*cases, *extra)):
-            add(f"ESS/wb{wired}/{case}", "ESS", case, f"scripts/{filename}", script, REFUSALS.get((wired, case)))
+            reason = REFUSALS.get((wired, case))
+            if wired == "04" and case in cases:
+                # FOLDER_SCENARIOS holds CLI selectors, not wired 04 case IDs.
+                continue
+            if wired == "10" and case != "R10":
+                reason = "Historical experiment or recovery record. Its experimental image route was withdrawn."
+            if wired == "17" and case not in ("S0", "S3"):
+                reason = "Requires controlled restart, saved baseline or proved return to the original endpoint."
+            if wired in ("14", "15", "16") and not reason:
+                module = {"14": rehearsal.scenarios.bench_velocity, "15": rehearsal.scenarios.bench_tuning,
+                          "16": rehearsal.scenarios.bench_alarms}[wired]
+                spec = module.CASES.get(case, {})
+                reason = spec.get("reason")
+                if spec.get("kind") == "in-f1":
+                    reason = "Part of F1 only. No independent trial."
+            if case == "start-speed":
+                script, filename = "bench_records", "bench_records.py"
+            add(f"ESS/wb{wired}/{case}", "ESS", case, f"scripts/{filename}", script, reason)
+    for key, route in rehearsal.VARIANTS.items():
+        parent = key.rsplit("/", 1)[0]
+        add(key, route.profile, route.case, rows[parent]["source"], rows[parent]["runner"], variant_of=parent)
+    for key in rehearsal.hil_soak.CONTROLS:
+        add(key, "ESS", rehearsal.ROUTES[key].case, "scripts/bench_soak_wired.py", "bench_soak_wired",
+            workload_credit=False)
     for case in ("smoke", "K1", "K2/standard", "K2/extended"):
         owner = "bench_stress" if case.startswith("K2") else "bench_soak_wired"
         add(f"ESS/workload/{case}", "ESS", case, "docs/prompts/ess_driver/12_qualification.md#workloads", owner)
@@ -197,6 +224,10 @@ def plan():
     for heading in ("## Case crosswalk", "## Inputs for stage 20", "## Independent review"):
         if heading not in crosswalk_text.splitlines():
             raise ValueError(f"{rehearsal.CROSSWALK}: missing {heading}")
+    inputs = crosswalk_text.split("## Inputs for stage 20\n", 1)[1].split("\n## ", 1)[0]
+    required_checks = dict(re.findall(r"^\| ([^|\n]+?) \| ([^|\n]+?) \|$", inputs, re.M)[2:])
+    if [name.split()[0].rstrip(",") for name in required_checks] != ["L1", "S4", "P4/P6/P7", "Returns", "Lichuan"]:
+        raise ValueError("unrecognized or incomplete stage 19 admission table")
     inventory = {
         "execution_enabled": False,
         "purpose": "Offline inventory and synthetic rehearsal. Physical admission remains closed.",
@@ -204,6 +235,7 @@ def plan():
         "blocked_references": [s["id"] for s in stages if s["role"] == "reference" and s["state"] == "Blocked"],
         "stages": stages,
         "reviewed_crosswalk": rehearsal.CROSSWALK + "#inputs-for-stage-20",
+        "admission_checks": required_checks,
         "rehearsal_routes": {key: vars(route) for key, route in rehearsal.ROUTES.items()},
         "profiles": {
             "ESS": {
@@ -239,6 +271,7 @@ def main(argv=None):
                                             "or 2 on campaign failure. Hardware access is disabled.")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--plan", action="store_true", help="validate and print the offline JSON inventory")
+    mode.add_argument("--list", action="store_true", help="print case IDs, runners and reasons for exclusion")
     mode.add_argument("--check", action="store_true", help="validate source documents and component registries")
     mode.add_argument("--prepare", type=Path, metavar="SELECTION", help="freeze an explicit synthetic campaign")
     mode.add_argument("--rehearse", type=Path, metavar="PLAN", help="execute a frozen campaign on synthetic byte tapes")
@@ -253,11 +286,14 @@ def main(argv=None):
             return 0
         if args.rehearse:
             return rehearsal.execute(rehearsal.read_json(args.rehearse), args.out, inventory)
-    except (OSError, ValueError, SyntaxError, KeyError, TypeError, csv.Error,
+    except (OSError, EOFError, ValueError, SyntaxError, KeyError, TypeError, csv.Error,
             BenchError, subprocess.CalledProcessError) as exc:
         print(f"Invalid offline plan: {exc}", file=sys.stderr)
         return 1
-    if args.plan:
+    if args.list:
+        for key, info in sorted(inventory["cases"].items()):
+            print(key, info["runner"], info["state"], info["reason"] or "", sep="\t")
+    elif args.plan:
         print(json.dumps(inventory, indent=2))
     else:
         print("Offline inventory verified. Hardware execution disabled.")

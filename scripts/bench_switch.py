@@ -34,7 +34,7 @@ Results are emulated-switch evidence: drive-reported (status, position) and
 controller-timestamped (GPIO times, sample windows). There is no independent
 switch position, shaft observation or electrical timing.
 """
-import time
+import bench_clock as time
 
 import bench_limits as limits
 import bench_probe as probe

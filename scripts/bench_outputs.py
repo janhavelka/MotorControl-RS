@@ -14,7 +14,7 @@ reply end of the first sample with the new value] relative to the edge.
 Overlap or a reversed order is a measured relationship, never a fault.
 """
 import statistics
-import time
+import bench_clock as time
 
 import bench_probe as probe
 import bench_records as records
