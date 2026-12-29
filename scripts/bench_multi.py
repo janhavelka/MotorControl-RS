@@ -369,15 +369,15 @@ class Live(starts.Live):
 
     def inspect(self, limit_s=30.0):
         """Local scan inspection until INTERLOCK or TERMINAL (bounded)."""
-        deadline = time.monotonic() + limit_s
+        deadline = self.console.clock() + limit_s
         while True:
             scan = self.checked("discover", host_args=("inspect",))["scan"]
-            if scan["phase"] in (4, 5) or time.monotonic() > deadline:
+            if scan["phase"] in (4, 5) or self.console.clock() >= deadline:
                 return scan
-            time.sleep(0.05)
+            self.console.sleep(0.05)
 
 
-def session(folder, live, work, *, debug=None):
+def session(folder, live, work, *, debug=None, **transport):
     def run(console, record):
         live.console = console
         work(console)
@@ -393,7 +393,7 @@ def session(folder, live, work, *, debug=None):
                         address=1, timeout_s=live.timeout, firmware=live.args.firmware, refresh=False, debug=debug,
                         paths=dict(summary=folder / "summary.json", jsonl=folder / "session.jsonl",
                                    console=folder / "console.log"),
-                        max_records=200000, max_bytes=64 * 1024 * 1024)
+                        max_records=200000, max_bytes=64 * 1024 * 1024, **transport)
 
 
 def baseline_before(live, recovery=False):
@@ -1084,8 +1084,7 @@ def check_motion_evidence(record, baseline):
         position._refuse(owner, "word 30 needs independent minimum and activation evidence")
 
 
-def main(argv=None):
-    args = arguments(argv)
+def run_folder(args, *, check_board=None, **transport):
     folder = records.RunFolder.from_path(args.run_dir)
     if folder.prompt != "19":
         raise SystemExit("multi-drive run folders are wired bench 19 (YYYY-MM-DD_wb19_slug)")
@@ -1098,7 +1097,7 @@ def main(argv=None):
     scenario = records.write_scenario(folder, **json.loads(json.dumps(record)))
     run = _Run(scenario, folder)
     live = Live(run, baseline, args)
-    error = None
+    error, port_closed = None, False
 
     def work(console):
         baseline_before(live)
@@ -1113,8 +1112,9 @@ def main(argv=None):
             _finish(console, run, live.timeout)
 
     try:
-        records.check_board(args.port)
-        session(folder, live, work, debug="raw" if args.group == "D1" else None)
+        (check_board or records.check_board)(args.port)
+        summary = session(folder, live, work, debug="raw" if args.group == "D1" else None, **transport)
+        port_closed = summary["port_closed"]
     except (Exception, KeyboardInterrupt) as caught:
         error = caught
         run.deviations.append("run stopped: %s" % caught)
@@ -1146,11 +1146,15 @@ def main(argv=None):
                           reason="restored and read back with the drive's 0x0021/5 stage window")
     records.write_result(folder, commit=args.commit, image=image, cases=cases,
                          restoration={"outputs_off": run.outputs_off, "fields": list(run.fields.values()),
-                                      "drives": run.drives, "port_closed": True},
+                                      "drives": run.drives, "port_closed": port_closed},
                          deviations=run.deviations)
     report = records.check_run(folder.path)
     print(json.dumps({"cases": {c["id"]: c["verdicts"] for c in cases}, "check": report}, indent=1))
     return records.check_exit(report)
+
+
+def main(argv=None):
+    return run_folder(arguments(argv))
 
 
 if __name__ == "__main__":

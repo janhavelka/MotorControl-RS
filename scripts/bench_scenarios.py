@@ -4104,8 +4104,7 @@ FOLDER_RUNNERS = {'input-start': _input_start, 'input-start-single': _input_star
                   'alarms-failures': _alarms, 'comm-persistence': _comm_persistence}
 
 
-def run_folder(args, *, port_opener=None, check_board=None, before_trial=None,
-               clock=time.monotonic, sleeper=time.sleep):
+def run_folder(args, *, port_opener=None, check_board=None, clock=None, sleeper=None):
     """Plan, record, run and check one wired-bench scenario in its own run folder."""
     if args.scenario == 'limits' and 'L9' in args.cases and not args.plan_only:
         raise probe.BenchError('L9 is plan-only')
@@ -4147,8 +4146,6 @@ def run_folder(args, *, port_opener=None, check_board=None, before_trial=None,
             closed['value'] = True
 
     def work(console, record):
-        if before_trial is not None:
-            before_trial(console, record, baseline)
         try:
             FOLDER_RUNNERS[args.scenario](console, args, record, run, baseline)
         finally:

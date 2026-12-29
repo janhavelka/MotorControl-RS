@@ -1,5 +1,49 @@
 # Finite Python bench scenarios
 
+## Offline HIL replay
+
+Use a console Python interpreter from the repository root.
+
+```text
+python test/hil_runner_test.py --replay-out build/ess20-example
+```
+
+This command creates a new directory with two simulated ESS selections.
+Inspect each `selection.json`, `plan.json` and `run/campaign.json`. The
+successful selection checks ten probes and one addressed fast stop with
+fresh standstill reads on each member. The loss selection drops the first
+stop terminal after acceptance and preserves the later steps as NOT RUN.
+The demonstration exits zero when both expected outcomes match.
+
+To prepare and execute a selection separately, use these modes.
+
+```text
+python scripts/hil.py --plan
+python scripts/hil.py --prepare SELECTION.json --out PLAN.json
+python scripts/hil.py --rehearse PLAN.json --out NEW_DIRECTORY
+```
+
+Select one synthetic fixture (`sim-ess`, `sim-lc57bk` or `sim-tl57`) and
+one framework (`arduino` or `idf`). Provide an image file and an ordered
+list of case IDs with one JSON tape per case. The tape binds its fixture,
+framework, image SHA-256 and case. Its exchanges record one expected TX
+line and zero or more RX lines. The ordinary console parser and named
+runner issue commands. A mismatch fails the step. The plan binds the
+tape bytes, reviewed inputs and checked-out sources. Use a fresh plan
+and output directory for each diagnostic run.
+
+The smoke adapter selects one velocity trial with a 30-second budget.
+Supply `relay_used` with integer totals for `relay1` and `relay2` and
+select all three ESS probes, standstill checks and stop checks first.
+Its report separates smoke credit from the K1 and K2 workloads.
+
+Rehearsal exit 0 means the selected synthetic steps completed. Exit 1
+means preparation or input verification failed. Exit 2 means execution,
+grading or output retention failed. Argument syntax errors also use
+exit 2. A started-step marker, trace and any completed step records stay
+in the run directory if storage fails. An open marker means closure was
+unconfirmed. See the [case mapping and remaining work](reports/2026-12-29_ess_20.md).
+
 Check the [current fixture state](hardware_bench.md#latest-recorded-image-and-settings).
 Drive 4 still needs [independent start-speed evidence](#selected-position-evidence)
 before positioning.

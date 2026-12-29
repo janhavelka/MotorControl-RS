@@ -722,6 +722,7 @@ class SoakCleanupTests(unittest.TestCase):
 
             def record(**kwargs):
                 kwargs["run"](console, session)
+                return dict(session, port_closed=True)
 
             with self.subTest(fault=fault), tempfile.TemporaryDirectory() as root, \
                     patch.object(soak, "run_recorded", record), patch.object(soak.records, "check_board"), \

@@ -412,9 +412,11 @@ class HostWatch:
 class Soak:
     """One soak session: the case loop, bookkeeping and per-case restoration."""
 
-    def __init__(self, live, vlive, args, folder, ptlive=None):
+    def __init__(self, live, vlive, args, folder, ptlive=None, *, clock=None, sleeper=None):
         self.live, self.vlive, self.ptlive, self.args, self.folder = live, vlive, ptlive, args, folder
         self.random = random.Random(args.seed)
+        self.clock = clock or time.monotonic
+        self.sleeper = sleeper
         self.names = [n for n in CASES if not args.only or n in args.only]
         self.relays = stress.RelayCounter(args.relay_used)
         self.counts, self.anomalies, self.health = {}, [], []
@@ -423,7 +425,7 @@ class Soak:
         self.velocity_drives = set()  # Drives whose velocity words a case wrote (and restored at once).
         self.runners = {"starts": self.run_start, "group": self.run_group, "velocity": self.run_velocity,
                         "pt": self.run_pt}
-        self.host = HostWatch()
+        self.host = HostWatch(self.clock)
 
     def relay_planned(self):
         """Worst case relay2 operations of a case-limited soak: its PT share at PT_RELAY_OPS_MAX each."""
@@ -608,9 +610,10 @@ class Soak:
         if self.live.current != "BASE" or self.live.group:
             raise probe.BenchError("the PT layout starts only from the baseline I/O state without a group")
         address = self.random.choice(PT_DRIVES)
-        time.sleep(self.relays.admit(PT_RELAY, time.monotonic()))
+        sleep = self.sleeper or time.sleep
+        sleep(self.relays.admit(PT_RELAY, self.clock()))
         before = self.relays.total(PT_RELAY)
-        began = time.monotonic()
+        began = self.clock()
         detail = self.live.detail["pt_case"] = {"address": address, "record": PT_RECORD, "trial": {}}
         p.pt_plan, p.pt_entries = self.pt_plans[address], pt_entries(address)
         # Keep the first profile sources. Stream the per-case evidence to cases.jsonl.
@@ -624,10 +627,10 @@ class Soak:
             detail["snapshots"] = dict(p.snapshots)
             if p.console.synchronized:
                 self.relays.observe(p.call("bench", host_args=()).get("outputs"))
-                self.relays.last_on[PT_RELAY] = time.monotonic()  # Upper bound of the last ON.
+                self.relays.last_on[PT_RELAY] = self.clock()  # Upper bound of the last ON.
             detail["relay_operations"] = self.relays.total(PT_RELAY) - before
         return detail, (pt_problems(name, detail["trial"]) +
-                        relay_problems(name, detail["relay_operations"], time.monotonic() - began))
+                        relay_problems(name, detail["relay_operations"], self.clock() - began))
 
     # Bookkeeping.
     def trim(self, keep=2000):
@@ -729,9 +732,9 @@ class Soak:
         weights = [CASES[n][1] for n in self.names]
         self.relays.observe(self.live.call("bench", host_args=()).get("outputs"))
         self.live.checked("velocity-limits", host_args=("reset",))
-        started = time.monotonic()
+        started = self.clock()
         while True:
-            self.active_s = time.monotonic() - started
+            self.active_s = self.clock() - started
             if self.args.cases is not None and self.completed >= self.args.cases:
                 self.ended = "case limit"
                 break
@@ -763,7 +766,7 @@ class Soak:
                         "outputs_off", "group_trials", "stopped_before_restore"):
                 self.live.detail.pop(key, None)
                 self.live.snapshots.pop(key, None)
-            began = time.monotonic()
+            began = self.clock()
             try:
                 detail, problems = self.runners[family](name, argument)
             except (Exception, KeyboardInterrupt) as caught:  # Record the first failure before cleanup.
@@ -795,7 +798,7 @@ class Soak:
                     problems.append("outputs off: %s" % caught)
             self.case_record(name, detail, problems, error, began)
             if error or problems:
-                self.active_s = time.monotonic() - started
+                self.active_s = self.clock() - started
                 self.incident(name, detail, problems, error)
                 self.ended = "anomaly"
                 return 3
@@ -811,7 +814,7 @@ class Soak:
     def case_record(self, name, detail, problems, error, began):
         """One line per case in ``cases.jsonl``: duration, problems, start verdicts and the evidence used."""
         budget = getattr(self.live.console, "evidence_budget", None)
-        entry = {"when": time.strftime("%H:%M:%S"), "case": name, "seconds": round(time.monotonic() - began, 1),
+        entry = {"when": time.strftime("%H:%M:%S"), "case": name, "seconds": round(self.clock() - began, 1),
                  "credited": not problems and not error, "problems": problems, "error": error,
                  "verdicts": (detail or {}).get("verdicts"),
                  "evidence_bytes": getattr(budget, "bytes", None), "evidence_records": getattr(budget, "records", None)}
@@ -967,7 +970,7 @@ def scenario_record(args, image, baseline):
                 max_age_ms=records.MAX_AGE_MS, facts=facts, image_level=args.image_level)
 
 
-def session(folder, live, work, evidence_mib):
+def session(folder, live, work, evidence_mib, **transport):
     """``bench_multi.session`` with the soak's evidence budget: the console streams
     every line to the JSONL and keeps none in host memory, and the soak trims its
     own events, so the budget bounds disk use only (about 2.5 MB per case)."""
@@ -984,7 +987,8 @@ def session(folder, live, work, evidence_mib):
                         address=1, timeout_s=live.timeout, firmware=live.args.firmware, refresh=False,
                         paths=dict(summary=folder / "summary.json", jsonl=folder / "session.jsonl",
                                    console=folder / "console.log"),
-                        max_records=evidence_mib * EVIDENCE_RECORDS_PER_MIB, max_bytes=evidence_mib * 1024 * 1024)
+                        max_records=evidence_mib * EVIDENCE_RECORDS_PER_MIB, max_bytes=evidence_mib * 1024 * 1024,
+                        **transport)
 
 
 def arguments(argv=None):
@@ -1038,8 +1042,7 @@ def drive_args(args, address):
     return argparse.Namespace(**vars(args), address=address)
 
 
-def main(argv=None):
-    args = arguments(argv)
+def run_folder(args, *, check_board=None, **transport):
     folder = records.RunFolder.from_path(args.run_dir)
     if folder.prompt != "20":
         raise SystemExit("soak run folders are wired bench 20 (YYYY-MM-DD_wb20_slug)")
@@ -1052,14 +1055,15 @@ def main(argv=None):
     vlive = velocity.Live(None, run, baseline, drive_args(args, VELOCITY_DRIVES[0]), args.timeout)
     ptlive = pt.Live(None, run, baseline, drive_args(args, PT_DRIVES[0]), args.timeout)
     ptlive.facts = scenario["facts"]
-    soak = Soak(live, vlive, args, folder.path, ptlive)
+    soak = Soak(live, vlive, args, folder.path, ptlive, clock=transport.get("clock"),
+                sleeper=transport.get("sleeper"))
     problems = soak.plan_check()
     if not scenario["restoration_plan"]["admissible"]:
         problems.append("no supported restoration plan")
     folder.write_json("plan_check.json", {"steps": plan_steps(soak.names), "problems": problems})
     if problems:
         raise SystemExit("plan check refused: " + "; ".join(problems))
-    code, error = 3, None
+    code, error, port_closed = 3, None, False
 
     def work(console):
         nonlocal code
@@ -1094,8 +1098,9 @@ def main(argv=None):
         return code
 
     try:
-        records.check_board(args.port)
-        session(folder, live, work, args.evidence_mib)
+        (check_board or records.check_board)(args.port)
+        summary = session(folder, live, work, args.evidence_mib, **transport)
+        port_closed = summary["port_closed"]
     except (Exception, KeyboardInterrupt) as caught:
         error = caught
         run.deviations.append("run stopped: %s" % caught)
@@ -1123,11 +1128,15 @@ def main(argv=None):
               "evidence": [p for p in ["soak.json", "health.jsonl", "plan_check.json"] if (folder / p).exists()]}]
     records.write_result(folder, commit=args.commit, image=image, cases=cases,
                          restoration={"outputs_off": run.outputs_off, "fields": list(run.fields.values()),
-                                      "drives": run.drives, "port_closed": True},
+                                      "drives": run.drives, "port_closed": port_closed},
                          deviations=run.deviations)
     report = records.check_run(folder.path)
     print(json.dumps({"soak": soak.summary(), "check": report}, indent=1, default=str))
     return 3 if error is not None else code or records.check_exit(report)
+
+
+def main(argv=None):
+    return run_folder(arguments(argv))
 
 
 if __name__ == "__main__":

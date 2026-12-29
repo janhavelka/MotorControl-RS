@@ -1,13 +1,15 @@
 """Rehearse the public HIL entry point through checked synthetic console bytes."""
 import copy
+import errno
 import json
 from pathlib import Path
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from bench_probe_test import Serial, reply
+from bench_probe_test import Serial, action_terminal, reply, typed_terminal
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -19,14 +21,56 @@ def exchanges(key):
     route = rehearsal.ROUTES[key]
     profile, address = route.profile, route.address
     version = Serial.normal(1, "version", []).decode().splitlines()
+    if route.owner in ("standstill", "stop"):
+        tape = [{"tx": "@1 version", "rx": version}]
+        serial = dict(known=True, baud=115200, format="8N1", generation=3)
+        requests = (2, 4, 6, 8, 10) if route.owner == "stop" else (2, 4)
+        for request in requests:
+            if route.owner == "stop" and request == 6:
+                terminal = action_terminal(request, "stop", "fast")
+                terminal.update(address=address, target=address, host_serial=serial)
+                for field in ("write_evidence", "last_observation"):
+                    section = terminal[field]
+                    raw = bytes((address,)) + bytes.fromhex(section["raw_hex"])[1:-2]
+                    section["raw_hex"] = (raw + rehearsal.probe.wire_crc(raw).to_bytes(2, "little")).hex()
+                accepted = reply(request, "stop", result="accepted", address=address, operation_id=106)
+                release = reply(request+1, "release", operation_id=106, result="done")
+                tape.extend([{"tx": f"@{request} stop fast {address}", "rx": list(map(json.dumps, (accepted, terminal)))},
+                             {"tx": f"@{request+1} release 106", "rx": [json.dumps(release)]}])
+                continue
+            item = typed_terminal(request, "state")
+            item.update(address=address, target=address, host_serial=serial)
+            for step in item["steps"]:
+                for field in ("tx", "rx"):
+                    raw = bytes((address,)) + bytes.fromhex(step[field])[1:-2]
+                    if field == "rx" and step["first"] == 6:
+                        raw = bytes.fromhex(f"{address:02x}030e0000000100000000123456780000")
+                    step[field] = (raw + rehearsal.probe.wire_crc(raw).to_bytes(2, "little")).hex()
+            motion, status, feedback = item["state_blocks"]
+            motion.update(raw_motion=1, unknown_motion_bits=0, released=False, enabled=True)
+            status.update(raw_inputs=0, raw_outputs=0, unknown_input_bits=0, inputs=[False] * 4, outputs=[False] * 2)
+            feedback["raw_speed"] = 0
+            accepted = reply(request, "read-state", result="accepted", address=address, read_kind="state",
+                             operation_id=request+100)
+            release = reply(request+1, "release", operation_id=request+100, result="done")
+            tape.extend([{"tx": f"@{request} read state {address}", "rx": list(map(json.dumps, (accepted, item)))},
+                         {"tx": f"@{request+1} release {request+100}", "rx": [json.dumps(release)]}])
+        return tape
+    if route.owner in rehearsal.RECORD_OWNERS:
+        # Fail at the first missing reply, inside the actual owner/session.
+        return [{"tx": "@1 version", "rx": []}]
     if profile == "ESS":
-        rows = [json.loads(line) for line in Serial.normal(2, "probe", [str(address)]).decode().splitlines()]
+        tape = [{"tx": "@1 version", "rx": version}]
         raw = bytes((address, 3, 2, 0x4E, 0xEA))
-        rows[1].update(raw_model=0x4EEA, rx_hex=(raw + hil.rehearsal.probe.wire_crc(raw).to_bytes(2, "little")).hex(),
-                       identity="model_match", confidence="manufacturer", manufacturer_confirmed=True)
-        command = f"probe {address}"
-        retained = rows[0]["operation_id"]
-        wire_profile = "ess_rs"
+        frame = (raw + rehearsal.probe.wire_crc(raw).to_bytes(2, "little")).hex()
+        for request in range(2, 2 + 2 * rehearsal.B01_COUNT, 2):
+            rows = [json.loads(line) for line in Serial.normal(request, "probe", [str(address)]).decode().splitlines()]
+            rows[1].update(raw_model=0x4EEA, rx_hex=frame)
+            operation = rows[0]["operation_id"]
+            release = reply(request+1, "release", operation_id=operation, result="done")
+            tape.extend([{"tx": f"@{request} probe {address}", "rx": list(map(json.dumps, rows))},
+                         {"tx": f"@{request+1} release {operation}", "rx": [json.dumps(release)]}])
+        return tape
     else:
         command, wire_profile, field = rehearsal.PROBE[profile]
         accepted = reply(2, command, profile=wire_profile, result="accepted", operation_id=102, address=address)
@@ -63,12 +107,19 @@ class CampaignTest(unittest.TestCase):
         self.image.write_bytes(b"synthetic console image identity")
         spy = patch.object(rehearsal.probe, "open_port", side_effect=AssertionError("hardware called"))
         self.addCleanup(spy.stop)
-        spy.start()
+        self.addCleanup(spy.start().assert_not_called)
+        denied = Mock(side_effect=AssertionError("serial device access attempted"))
+        ports = SimpleNamespace(comports=denied)
+        modules = patch.dict(sys.modules, {"serial": SimpleNamespace(Serial=denied, tools=SimpleNamespace(list_ports=ports)),
+                                           "serial.tools.list_ports": ports})
+        modules.start()
+        self.addCleanup(modules.stop)
+        self.addCleanup(denied.assert_not_called)
 
-    def selection(self, fixture, cases, framework="arduino", alter=None):
+    def selection(self, fixture, cases, framework="arduino", alter=None, prefix=""):
         result = dict(fixture=fixture, framework=framework, image=str(self.image), cases=list(cases), tapes={})
         for key in cases:
-            path = self.root / (key.replace("/", "-") + ".json")
+            path = self.root / (prefix + key.replace("/", "-") + ".json")
             rows = exchanges(key)
             if alter:
                 alter(key, rows)
@@ -79,18 +130,36 @@ class CampaignTest(unittest.TestCase):
 
     def test_successful_profile_specific_campaigns(self):
         for fixture, cases, framework in (
-            ("sim-ess", ("ESS/B01/1", "ESS/B01/2", "ESS/B01/4"), "arduino"),
+            ("sim-ess", (*rehearsal.REQUIRED["ESS"], *(f"ESS/stop-check/{a}" for a in (1, 2, 4))), "arduino"),
             ("sim-lc57bk", ("LC57BK/12A/Q1",), "idf"),
             ("sim-tl57", ("TL57/12/3",), "arduino"),
         ):
             with self.subTest(fixture=fixture):
                 plan = rehearsal.prepare(self.selection(fixture, cases, framework), self.inventory)
                 out = self.root / fixture
-                self.assertEqual(rehearsal.execute(plan, out, self.inventory), 0)
+                code = rehearsal.execute(plan, out, self.inventory)
                 result = rehearsal.read_json(out / "campaign.json")
+                self.assertEqual(code, 0, [r.get("reason") for r in result["steps"] if r["verdict"] == "FAIL"])
                 self.assertFalse(result["physical_credit"])
                 self.assertEqual([r["verdict"] for r in result["steps"]], ["PASS"] * len(cases))
                 self.assertTrue((out / "rehearsal-closed.json").exists())
+
+    def test_lost_stop_reply_keeps_other_members_unrun(self):
+        cases = (*rehearsal.REQUIRED["ESS"], "ESS/stop-check/1", "ESS/stop-check/2")
+
+        def loss(key, rows):
+            if key == "ESS/stop-check/1":
+                del rows[5]["rx"][1:]
+                del rows[6:]
+
+        plan = rehearsal.prepare(self.selection("sim-ess", cases, "idf", alter=loss), self.inventory)
+        out = self.root / "lost-stop"
+        self.assertEqual(rehearsal.execute(plan, out, self.inventory), 2)
+        result = rehearsal.read_json(out / "campaign.json")
+        self.assertEqual([r["verdict"] for r in result["steps"]], ["PASS", "PASS", "PASS", "FAIL", "NOT RUN"])
+        trace = map(json.loads, (out / "004.jsonl").read_text().splitlines())
+        commands = [row.get("command") for row in trace if row["event"] == "send"]
+        self.assertEqual(commands.count("stop"), 1)
 
     def test_lost_terminal_stops_later_cases_and_preserves_failure(self):
         def loss(key, rows):
@@ -98,12 +167,12 @@ class CampaignTest(unittest.TestCase):
                 del rows[1]["rx"][1:]
                 del rows[2:]
 
-        cases = ("ESS/B01/1", "ESS/B01/2")
+        cases = rehearsal.REQUIRED["ESS"]
         plan = rehearsal.prepare(self.selection("sim-ess", cases, alter=loss), self.inventory)
         failed = self.root / "failed"
         self.assertEqual(rehearsal.execute(plan, failed, self.inventory), 2)
         result = rehearsal.read_json(failed / "campaign.json")
-        self.assertEqual([r["verdict"] for r in result["steps"]], ["FAIL", "NOT RUN"])
+        self.assertEqual([r["verdict"] for r in result["steps"]], ["FAIL", "NOT RUN", "NOT RUN"])
         self.assertTrue((failed / "rehearsal-open.json").exists())
         self.assertFalse((failed / "002.jsonl").exists())
         with self.assertRaises(FileExistsError):
@@ -112,11 +181,13 @@ class CampaignTest(unittest.TestCase):
         for path in plan["selection"]["tapes"].values():
             Path(path).unlink()
         clean = rehearsal.prepare(self.selection("sim-ess", cases), self.inventory)
-        self.assertEqual(rehearsal.execute(clean, self.root / "diagnostic", self.inventory), 0)
+        diagnostic = self.root / "diagnostic"
+        code = rehearsal.execute(clean, diagnostic, self.inventory)
+        self.assertEqual(code, 0, rehearsal.read_json(diagnostic / "campaign.json")["steps"])
         self.assertEqual((failed / "campaign.json").read_bytes(), before)
 
     def test_tampering_and_cross_profile_rejected_before_output(self):
-        selection = self.selection("sim-ess", ("ESS/B01/1",))
+        selection = self.selection("sim-ess", rehearsal.REQUIRED["ESS"])
         plan = rehearsal.prepare(selection, self.inventory)
         for wrong in (dict(selection, cases=[]), dict(selection, cases=["ESS/B01/1"] * 2),
                       dict(selection, fixture="sim-lc57bk"), dict(selection, framework="idf")):
@@ -133,6 +204,94 @@ class CampaignTest(unittest.TestCase):
             rehearsal.execute(plan, out, self.inventory)
         self.assertFalse(out.exists())
 
+    def test_missing_mandatory_and_source_refusal(self):
+        incomplete = self.selection("sim-ess", ("ESS/B01/1",))
+        with self.assertRaisesRegex(ValueError, "required initial steps"):
+            rehearsal.prepare(incomplete, self.inventory)
+        incomplete["cases"].append("ESS/wb11/L9")
+        incomplete["tapes"]["ESS/wb11/L9"] = "unused"
+        with self.assertRaisesRegex(ValueError, "Plan-only"):
+            rehearsal.prepare(incomplete, self.inventory)
+
+    def test_nested_runners_propagate_actual_record_exits(self):
+        required = (*rehearsal.REQUIRED["ESS"], *(f"ESS/standstill/{a}" for a in (1, 2, 4)))
+        for framework, key in (("idf", "ESS/wb04/H06"), ("arduino", "ESS/wb19/D1"),
+                               ("idf", "ESS/wb17/S0"), ("arduino", "ESS/wb13+21/P2r")):
+            with self.subTest(key=key):
+                prefix = key.replace("/", "-") + "_"
+                plan = rehearsal.prepare(self.selection("sim-ess", (*required, key), framework, prefix=prefix),
+                                         self.inventory)
+                out = self.root / key.replace("/", "-")
+                self.assertEqual(rehearsal.execute(plan, out, self.inventory), 2)
+                results = rehearsal.read_json(out / "campaign.json")["steps"]
+                self.assertEqual([row["verdict"] for row in results[:-1]], ["PASS"] * len(required), results)
+                row = results[-1]
+                self.assertEqual(row["verdict"], "FAIL", row)
+                self.assertNotEqual(row["result"]["nested_exit"], 0)
+                self.assertNotEqual(row["result"]["record_check_exit"], 0)
+                summary = rehearsal.read_json(out / row["record"] / "summary.json")
+                self.assertFalse(summary["ok"])
+                self.assertTrue(row["transport_closed"])
+
+    def test_interrupt_and_storage_failure_close_and_skip(self):
+        plan = rehearsal.prepare(self.selection("sim-ess", rehearsal.REQUIRED["ESS"]), self.inventory)
+        with patch.object(rehearsal.Tape, "write", side_effect=KeyboardInterrupt):
+            self.assertEqual(rehearsal.execute(plan, self.root / "interrupted", self.inventory), 2)
+        report = rehearsal.read_json(self.root / "interrupted/campaign.json")
+        self.assertEqual(report["first_failed_step"], plan["steps"][0]["step_id"])
+        self.assertTrue(report["steps"][0]["transport_closed"])
+        write_new = rehearsal.write_new
+
+        def pressure(path, payload):
+            if path.name.endswith(".result.json") or path.name == "campaign.json":
+                raise OSError(errno.ENOSPC, "simulated out of space")
+            return write_new(path, payload)
+
+        out = self.root / "disk-pressure"
+        with patch.object(rehearsal, "write_new", side_effect=pressure):
+            self.assertEqual(rehearsal.execute(plan, out, self.inventory), 2)
+        self.assertTrue((out / "rehearsal-open.json").exists())
+        self.assertTrue((out / "001.started.json").exists())
+        self.assertTrue((out / "001.jsonl").exists())
+        self.assertFalse((out / "002.started.json").exists())
+
+    def test_smoke_requires_stated_relay_budget_and_propagates_runner_failure(self):
+        controls = [f"ESS/{check}/{a}" for check in ("standstill", "stop-check") for a in (1, 2, 4)]
+        cases = (*rehearsal.REQUIRED["ESS"], *controls, "ESS/workload/smoke")
+        selection = self.selection("sim-ess", cases)
+        with self.assertRaisesRegex(ValueError, "stated relay totals"):
+            rehearsal.prepare(selection, self.inventory)
+        selection["relay_used"] = {"relay1": 9999, "relay2": 10000}
+        with self.assertRaisesRegex(ValueError, "remaining budget"):
+            rehearsal.prepare(selection, self.inventory)
+        selection["relay_used"] = {"relay1": 2, "relay2": 3}
+        plan = rehearsal.prepare(selection, self.inventory)
+        self.assertEqual(plan["steps"][-1]["procedure_plan"]["bounds"]["weights"].keys(), {"velocity"})
+        out = self.root / "smoke"
+        self.assertEqual(rehearsal.execute(plan, out, self.inventory), 2)
+        report = rehearsal.read_json(out / "campaign.json")
+        self.assertEqual([row["verdict"] for row in report["steps"][:-1]], ["PASS"] * (len(cases)-1))
+        row = report["steps"][-1]
+        self.assertNotEqual(row["result"]["nested_exit"], 0, row)
+        self.assertEqual(rehearsal.read_json(out / row["record"] / "soak.json")["completed"], 0)
+
+    def test_smoke_grades_measured_count_duration_and_relays(self):
+        path = self.root
+        relays = {"relay1": 4, "relay2": 5}
+        totals = {r: {"before": n, "run": 0, "total": n} for r, n in relays.items()}
+        summary = dict(completed=1, case_limit=1, duration_s=rehearsal.SMOKE_SECONDS, ended="case limit",
+                       scope="segment", error=None, counts={"velocity": 1}, cases=["velocity"], anomalies=[],
+                       active_s=2.5, relay_ops=totals)
+        (path / "cases.jsonl").write_text(json.dumps(dict(credited=True, error=None, problems=[],
+            case="velocity", velocity_case={"address": 2})) + "\n", encoding="utf-8")
+        for update in (dict(completed=0), dict(active_s=1.99), dict(ended="relay budget"),
+                       dict(counts={"plain": 1}), dict(relay_ops={})):
+            (path / "soak.json").write_bytes(rehearsal.encoded(dict(summary, **update)))
+            with self.subTest(update=update), self.assertRaises(rehearsal.probe.BenchError):
+                rehearsal.grade_smoke(path, relays)
+        (path / "soak.json").write_bytes(rehearsal.encoded(summary))
+        self.assertFalse(rehearsal.grade_smoke(path, relays)["workload_credit"])
+
     def test_cli_builds_and_rehearses_a_plan(self):
         selection = self.root / "selection.json"
         rehearsal.write_new(selection, self.selection("sim-tl57", ("TL57/12/3",), "idf"))
@@ -141,6 +300,56 @@ class CampaignTest(unittest.TestCase):
         self.assertEqual(hil.main(["--prepare", str(selection), "--out", str(plan)]), 0)
         self.assertEqual(hil.main(["--rehearse", str(plan), "--out", str(out)]), 0)
 
+    def test_return_binding_change_refuses_before_next_stop(self):
+        cases = (*rehearsal.REQUIRED["ESS"], "ESS/stop-check/1", "ESS/stop-check/2")
+
+        def replace(key, rows):
+            if key == "ESS/stop-check/1":
+                terminal = json.loads(rows[7]["rx"][1])
+                terminal["host_serial"]["generation"] += 1
+                rows[7]["rx"][1] = json.dumps(terminal)
+
+        plan = rehearsal.prepare(self.selection("sim-ess", cases, alter=replace), self.inventory)
+        out = self.root / "replacement"
+        self.assertEqual(rehearsal.execute(plan, out, self.inventory), 2)
+        result = rehearsal.read_json(out / "campaign.json")
+        self.assertIn("changed binding", result["steps"][3]["reason"])
+        self.assertEqual(result["steps"][4]["verdict"], "NOT RUN")
+
+
+def demo(root):
+    root = root.resolve()
+    root.mkdir(parents=True, exist_ok=False)
+    image = root / "synthetic.bin"
+    image.write_bytes(b"synthetic console image identity")
+    cases = [*rehearsal.REQUIRED["ESS"], *(f"ESS/stop-check/{a}" for a in (1, 2, 4))]
+    for mode in ("success", "lost-stop"):
+        folder = root / mode
+        folder.mkdir()
+        tapes = {}
+        for key in cases:
+            path = folder / (key.replace("/", "-") + ".json")
+            rows = exchanges(key)
+            if mode == "lost-stop" and key == "ESS/stop-check/1":
+                del rows[5]["rx"][1:]
+                del rows[6:]
+            rehearsal.write_new(path, dict(fixture="sim-ess", framework="arduino", case=key,
+                                          image=rehearsal.artifact(image)["sha256"], exchanges=rows))
+            tapes[key] = str(path)
+        selection, plan = folder / "selection.json", folder / "plan.json"
+        rehearsal.write_new(selection, dict(fixture="sim-ess", framework="arduino", image=str(image),
+                                            cases=cases, tapes=tapes))
+        code = hil.main(["--prepare", str(selection), "--out", str(plan)])
+        if code:
+            return code
+        code = hil.main(["--rehearse", str(plan), "--out", str(folder / "run")])
+        print(f"{mode}: rehearsal exit {code}, report {folder / 'run/campaign.json'}")
+        if code != (0 if mode == "success" else 2):
+            return 1
+    return 0
+
 
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--replay-out":
+        sys.exit(demo(Path(sys.argv[2])))
     unittest.main()

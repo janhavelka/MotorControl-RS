@@ -15,6 +15,7 @@ maps cases to their evidence. Earlier records are in the [archive](../archive/RE
 
 ### 29 December
 
+- [ESS driver 20 · G0 HIL runner rehearsal](2026-12-29_ess_20.md)
 - [ESS driver 19 · Offline driver and recovery review](2026-12-28_ess_19.md#independent-review)
 
 ### 28 December

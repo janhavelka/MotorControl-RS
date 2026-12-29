@@ -147,7 +147,11 @@ The in-place case specifications 05, 06 and 08–11 retain their cited
 paths. All archived assignments require a dated report and a Complete
 row, except 04, 05, 06, 08 and 11 may retain their Blocked outcomes.
 Use `python scripts/hil.py --check` to validate the offline inventory
-and `python scripts/hil.py --plan` to inspect it. The tests enforce
+and compare both image-specific stage 01 joins with their saved matrices.
+Use `python scripts/hil.py --plan` to inspect case coverage and refusals.
+CTest registers the `hil_runner` suite for synthetic transcripts, nested
+record exits and fail-stop behavior. See the [replay commands](bench_scenarios.md#offline-hil-replay).
+The promptset tests enforce
 the G0 queue 07, 19, 20, 21 before the separately selected physical
 campaign in 12. An inventory check cannot grant execution or qualification.
 Keep 15 independent of group

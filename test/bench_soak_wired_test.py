@@ -383,6 +383,7 @@ class ScenarioTests(unittest.TestCase):
             result = {}
             kwargs["run"](mock.Mock(synchronized=True, evidence_budget=None), result)
             self.assertTrue(result["workload_verified"])
+            return dict(result, port_closed=True)
 
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(soak, "run_recorded", record), \
                 mock.patch.object(soak.records, "check_board"), mock.patch.object(soak.multi, "baseline_before"), \

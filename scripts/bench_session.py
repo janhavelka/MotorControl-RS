@@ -96,7 +96,7 @@ class _Transcript:
 def run_recorded(*, port, out=None, scenario, inputs, run, address=1, timeout_s=5,
                  debug=None, firmware=None, refresh=True, max_records=20000,
                  max_bytes=16 * 1024 * 1024, port_opener=open_port, paths=None, after_snapshot=True, inherit=(),
-                 clock=time.monotonic, sleeper=time.sleep):
+                 clock=None, sleeper=None):
     """Reserve exclusive artifacts before opening one port; write summary on error.
 
     ``run(console, record)`` performs a finite named scenario and its preplanned
@@ -117,11 +117,17 @@ def run_recorded(*, port, out=None, scenario, inputs, run, address=1, timeout_s=
     earlier session left running; ``Console.inherit`` declares each before the
     startup drain, so their terminal lines are expected here.
     """
+    console_time = {}
+    if clock is not None:
+        console_time['clock'] = clock
+    if sleeper is not None:
+        console_time['sleeper'] = sleeper
+    clock = clock or time.monotonic
     if paths is None:
         prefix = Path(out)
         prefix.parent.mkdir(parents=True, exist_ok=True)
         paths = dict(summary=prefix.with_suffix('.json'), jsonl=prefix.with_suffix('.jsonl'), console=None)
-    record = dict(scenario=scenario, inputs=inputs, port=port, ok=False,
+    record = dict(scenario=scenario, inputs=inputs, port=port, ok=False, port_closed=False,
                   automatic_recovery=False, automatic_write_replay=False,
                   independent_shaft_observation='unmeasured', electrical_timing='unmeasured',
                   firmware_artifact=_firmware(firmware), campaigns=[], campaigns_seen=0,
@@ -157,7 +163,7 @@ def run_recorded(*, port, out=None, scenario, inputs, run, address=1, timeout_s=
                 if keep_transcript:
                     connection = _Transcript(connection, transcript_out)
                 try:
-                    console = Console(connection, on_event=emit, clock=clock, sleeper=sleeper)
+                    console = Console(connection, on_event=emit, **console_time)
                     console.evidence_budget = evidence  # Read-only headroom for long motion runs (wired bench 12).
                     for request_id, command, operation_id in inherit:
                         console.inherit(request_id, command, operation_id)
@@ -182,6 +188,7 @@ def run_recorded(*, port, out=None, scenario, inputs, run, address=1, timeout_s=
                     if console is not None:
                         cached_failure(console, record, timeout_s=timeout_s)
                     raise
+            record['port_closed'] = True
         except BaseException as error:
             record['ok'] = False  # Closing the port is part of this owned session.
             record.setdefault('error', str(error) or 'interrupted')
