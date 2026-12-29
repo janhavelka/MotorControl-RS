@@ -763,15 +763,25 @@ class DriveSelectionTest(unittest.TestCase):
     def test_selects_another_drive_and_addresses_every_command(self):
         console = SelectingConsole(selected=1)
         record = {}
-        campaign.run_phase(console, "forward", record, 4)
-        self.assertEqual(console.commands("useaddr"), [dict(address=4, timeout_s=5)])
+        campaign.run_phase(console, "forward", record, 2)
+        self.assertEqual(console.commands("useaddr"), [dict(address=2, timeout_s=5)])
         self.assertTrue(record["selection"]["changed"])
         self.assertIn("forgotten", record["selection"])
         for name in ("read-config", "read-state", "stop"):
             self.assertTrue(console.commands(name))
-            self.assertTrue(all(kw.get("address") == 4 for kw in console.commands(name)), name)
+            self.assertTrue(all(kw.get("address") == 2 for kw in console.commands(name)), name)
         moves = [kw for name, kw in console.calls if name == "move-relative"]
-        self.assertEqual([kw["address"] for kw in moves], [4])
+        self.assertEqual([kw["address"] for kw in moves], [2])
+
+    def test_direct_phase_cannot_qualify_drive_four_word_30(self):
+        for phase in campaign.MOTION_PHASES:
+            with self.subTest(phase=phase):
+                console = SelectingConsole(selected=1)
+                with self.assertRaisesRegex(campaign.BenchError, "activation"):
+                    campaign.run_phase(console, phase, {}, 4)
+                self.assertEqual(console.commands("useaddr"), [dict(address=4, timeout_s=5)])
+                self.assertFalse(console.commands("move-relative") or console.commands("move-absolute"))
+                self.assertFalse(any(c["host_args"] == ("restore",) for c in console.commands("motion-profile")))
 
     def test_selection_reads_the_new_drive_and_declares_only_when_asked(self):
         console = SelectingConsole(selected=1)

@@ -9268,7 +9268,7 @@
    "exclusion": "Example refuses. Need qualified current ceiling, percentage basis and compatible algorithm before a changed value"
   },
   "control_settings_update:CLOSED_LOOP_CURRENT_PERCENT": {
-   "exclusion": "Need listed candidate at pin and current algorithm 3 with same-drive restore to the original source ID"
+   "exclusion": "Need listed candidate at pin and current algorithm 3 with same-drive restore to the original source ID. Recheck the D7 source before the inverse and in its terminal"
   },
   "control_settings_update:BASE_CURRENT_PERCENT": {
    "exclusion": "Example refuses. Need qualified current ceiling, percentage basis and compatible algorithm before a changed value"
@@ -9277,7 +9277,7 @@
    "exclusion": "Example refuses. Need qualified current ceiling, percentage basis and compatible algorithm before a changed value"
   },
   "control_settings_update:LOCK_CURRENT_PERCENT": {
-   "exclusion": "Need listed half-pin candidate at raw 3 with original D7 restore. Holding current requires measurement"
+   "exclusion": "Need listed half-pin candidate at raw 3 with original D7 restore. Holding current requires measurement. Recheck the D7 source before the inverse and in its terminal"
   },
   "control_settings_update:ControlAlgorithm.OPEN_LOOP": {
    "exclusion": "T11 refusal only. Need qualified current ceiling, percentage basis and compatible algorithm before a changed value"
@@ -10291,10 +10291,10 @@
    }
   },
   "tuning_collision_update:COLLISION_THRESHOLD_0122": {
-   "exclusion": "Need isolated 200 with checked D7 restore to raw 0 on the same drive. No alias to 003B"
+   "exclusion": "Need isolated 200 with checked D7 restore to raw 0 on the same drive. No alias to 003B. Recheck the D7 source before the inverse and in its terminal"
   },
   "tuning_collision_update:COLLISION_CURRENT_0123": {
-   "exclusion": "Need isolated 50 with checked D7 restore to raw 0 on the same drive. No alias to 003C"
+   "exclusion": "Need isolated 50 with checked D7 restore to raw 0 on the same drive. No alias to 003C. Recheck the D7 source before the inverse and in its terminal"
   },
   "tuning_collision_update:tuning collision set FIELD INTEGER": {
    "exclusion": "Need isolated tuning collision set FIELD INTEGER candidate, matching prior words and checked same-drive restore"
@@ -12072,19 +12072,19 @@
    "exclusion": "Foreign tuples produced bus faults. Need an isolated segment before repeating the scan"
   },
   "bounded_discovery:discover#L1": {
-   "exclusion": "Need owner access and an independently bounded stop for L1. No link interruption under current authorization"
+   "exclusion": "Need owner access and an independently bounded stop for L1. No link interruption under current authorization. Drive 4 word 30 needs independent minimum rpm and activation evidence for the +200 check move"
   },
   "bounded_discovery:discover#L2b": {
    "exclusion": "Need owner access and an independently bounded stop for L2b. No link interruption under current authorization"
   },
   "bounded_discovery:discover#L3": {
-   "exclusion": "Need owner access and an independently bounded stop for L3. No link interruption under current authorization"
+   "exclusion": "Need owner access and an independently bounded stop for L3. No link interruption under current authorization. Drive 4 word 30 needs independent minimum rpm and activation evidence"
   },
   "bounded_discovery:discover#L4": {
-   "exclusion": "Need owner access and an independently bounded stop for L4. No link interruption under current authorization"
+   "exclusion": "Need owner access and an independently bounded stop for L4. No link interruption under current authorization. Drive 4 word 30 needs independent minimum rpm and activation evidence"
   },
   "bounded_discovery:discover#U1": {
-   "exclusion": "Need owner access and an independently bounded stop for U1. No link interruption under current authorization"
+   "exclusion": "Need owner access and an independently bounded stop for U1. No link interruption under current authorization. Drive 4 word 30 needs independent minimum rpm and activation evidence"
   },
   "bounded_discovery:discover#D17": {
    "exclusion": "Need bounded trace of TX, RX closure, gaps and recovery for D17"
@@ -12144,10 +12144,10 @@
    "exclusion": "Stage 12 needs eight active hours in qualified single-layout segments covering all 14 cases with counts, timing and per-drive restoration"
   },
   "move_relative:group move relative#K2-standard": {
-   "exclusion": "Stage 12 needs one hour on 1, 2 and 4 with declared wiring, cross-reads and --skip home. Verify all five case types and cleanup"
+   "exclusion": "Stage 12 needs one hour on 1, 2 and 4 with declared wiring, cross-reads and --skip home. Verify all five case types and cleanup. Drive 4 word 30 needs independent minimum rpm and activation evidence"
   },
   "move_relative:group move relative#K2-extended": {
-   "exclusion": "Stage 12 needs one hour across twelve non-home case types with per-drive cleanup, checked reset interlocks and peer reads"
+   "exclusion": "Stage 12 needs one hour across twelve non-home case types with per-drive cleanup, checked reset interlocks and peer reads. Drive 4 word 30 needs independent minimum rpm and activation evidence"
   },
   "move_relative:group move relative#FieldCore": {
    "exclusion": "Product adapter timing, interlocks and stop response require selected machine qualification"
@@ -13023,31 +13023,31 @@
    "exclusion": "Before G1 capture the original profile and start-speed facts for this member. Need independent result and verified return"
   },
   "move_relative:group move relative#G1-d4": {
-   "exclusion": "Before G1 capture the original profile and start-speed facts for this member. Need independent result and verified return"
+   "exclusion": "Before G1 capture the original profile and start-speed facts for this member. Need independent result and verified return. Drive 4 word 30 needs independent minimum rpm and activation evidence"
   },
   "move_relative:group move relative#G3-d2": {
    "exclusion": "Before G3 capture the original profile and start-speed facts for this member. Need independent result and verified return"
   },
   "move_relative:group move relative#G3-d4": {
-   "exclusion": "Before G3 capture the original profile and start-speed facts for this member. Need independent result and verified return"
+   "exclusion": "Before G3 capture the original profile and start-speed facts for this member. Need independent result and verified return. Drive 4 word 30 needs independent minimum rpm and activation evidence"
   },
   "move_relative:group move relative#G4-d2": {
    "exclusion": "Before G4 capture the original profile and start-speed facts for this member. Need independent result and verified return"
   },
   "move_relative:group move relative#G4-d4": {
-   "exclusion": "Before G4 capture the original profile and start-speed facts for this member. Need independent result and verified return"
+   "exclusion": "Before G4 capture the original profile and start-speed facts for this member. Need independent result and verified return. Drive 4 word 30 needs independent minimum rpm and activation evidence"
   },
   "move_relative:group move relative#R1-d2": {
    "exclusion": "Before R1 capture the original profile and start-speed facts for this member. Need independent result and verified return"
   },
   "move_relative:group move relative#R1-d4": {
-   "exclusion": "Before R1 capture the original profile and start-speed facts for this member. Need independent result and verified return"
+   "exclusion": "Before R1 capture the original profile and start-speed facts for this member. Need independent result and verified return. Drive 4 word 30 needs independent minimum rpm and activation evidence"
   },
   "move_relative:group move relative#B1-d2": {
    "exclusion": "Before B1 capture the original profile and start-speed facts for this member. Need independent result and verified return"
   },
   "move_relative:group move relative#B1-d4": {
-   "exclusion": "Before B1 capture the original profile and start-speed facts for this member. Need independent result and verified return"
+   "exclusion": "Before B1 capture the original profile and start-speed facts for this member. Need independent result and verified return. Drive 4 word 30 needs independent minimum rpm and activation evidence"
   },
   "release:motor-release#O8": {
    "case": "outputs O8",

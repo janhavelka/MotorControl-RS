@@ -1,10 +1,13 @@
 # MotorControl-RS findings and qualification backlog
 
 The [software queue](prompts/ess_driver/README.md#where-to-start) has
-completed [07 at G0](reports/2026-12-28_ess_07.md#independent-review).
-The [19 closeout](reports/2026-12-28_ess_19.md) records the tuning
-return guards and remaining review. Campaign automation in 20 and
-verification in 21 follow successful 19. Earlier assignments
+completed [07](reports/2026-12-28_ess_07.md#independent-review) and
+[19](reports/2026-12-28_ess_19.md#independent-review) at G0.
+The tuning and output paths now retain their original restore sources.
+Drive 4 word 30 still needs independent minimum rpm and activation
+evidence. The [stage 20 inputs](reports/2026-12-28_ess_19.md#inputs-for-stage-20)
+cover PT controls, case dispatch, grading and separate profile adapters.
+Require successful 20 before candidate verification in 21. Earlier assignments
 remain case references with dated results. Only the [final campaign](prompts/ess_driver/12_qualification.md)
 can run admitted physical cases, with separate evidence for each profile.
 

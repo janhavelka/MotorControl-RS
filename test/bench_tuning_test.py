@@ -268,29 +268,33 @@ class TuningEvidenceTest(unittest.TestCase):
 
     def test_change_and_restore_check_fresh_values_and_terminal_source(self):
         live = SimpleNamespace(address=4, baseline=records.load_baseline(), timeout=1, console=mock.Mock(),
-                               stop_unconfirmed=False, action_unconfirmed=None,
+                               stop_unconfirmed=False, action_unconfirmed=None, pending_write=None,
                                run=mock.Mock(), events=[], args=SimpleNamespace(image_level="21"),
                                facts=tun.velocity.facts(), inverted=False)
         prior = dict(address=4, observation={"raw": [0, 0]})
-        terminal = dict(operation_id=11, exact_restore_source=0)
+        terminal = dict(ok=True, operation_id=11, exact_restore_source=0)
 
-        def apply(console, step, timeout_s, check, binding=None):
-            self.assertIsNone(binding)
+        def prerequisites(console, step, timeout_s, check):
             check({"group": prior})
-            return dict(written=True, uncertain=False, reply=terminal)
+            return {}
 
         proof = dict(ok=True, admitted=True, rule="exact_restore", pin_known=True, pin_word=0, pin_operation_id=8)
-        with mock.patch.object(records, "use_drive"), mock.patch.object(records, "apply_write", side_effect=apply), \
+        with mock.patch.object(tun, "restore_check", return_value=proof), \
+                mock.patch.object(records, "use_drive"), mock.patch.object(records, "_prerequisites", side_effect=prerequisites), \
+                mock.patch.object(records, "call", return_value=terminal) as dispatched, \
                 mock.patch.object(records, "readback", side_effect=[(200, {}), (0, {})]) as readback:
             row = dict(value=200)
             self.assertEqual(tun.write(live, "collision.threshold", 200), 200)
             with self.assertRaisesRegex(tun.probe.BenchError, "fresh prior"):
                 tun.restore_field(live, "collision.threshold", 0, proof, row)
+            self.assertIsNone(live.pending_write)
+            dispatched.assert_called_once()
             prior["observation"]["raw"] = [200, 0]
             terminal.update(operation_id=12, exact_restore_source=9)
             with self.assertRaisesRegex(tun.probe.BenchError, "source differs"):
                 tun.restore_field(live, "collision.threshold", 0, proof, row)
             self.assertEqual(row["restore"]["exact_restore_source"], 9)
+            self.assertEqual(dispatched.call_count, 2)
             self.assertEqual(readback.call_count, 2)
 
     def test_wrong_pin_prevents_forward_write(self):
@@ -302,6 +306,27 @@ class TuningEvidenceTest(unittest.TestCase):
             tun.candidate_series(None, "filters.arrival-window", [1], 4, rows)
             write.assert_not_called()
             self.assertIn("not_run", rows[0])
+
+    def test_inverse_refuses_a_replaced_pin_before_dispatch(self):
+        proof = dict(ok=True, admitted=True, rule="exact_restore", pin_known=True, pin_word=0, pin_operation_id=8)
+        for change in (dict(pin_operation_id=9), dict(pin_word=1), dict(admitted=False), dict(rule="row")):
+            with self.subTest(change=change), mock.patch.object(tun, "restore_check", return_value=dict(proof, **change)), \
+                    mock.patch.object(tun.velocity, "write_field", return_value=0) as inverse:
+                live = SimpleNamespace(action_unconfirmed=None, stop_unconfirmed=False, pending_write=None)
+                with self.assertRaises(tun.probe.BenchError):
+                    tun.restore_field(live, "collision.threshold", 0, proof, dict(value=200))
+                inverse.assert_not_called()
+                self.assertEqual(live.pending_write, "collision.threshold")
+
+    def test_inverse_read_loss_holds_the_candidate(self):
+        live = SimpleNamespace(action_unconfirmed=None, stop_unconfirmed=False, pending_write=None)
+        with mock.patch.object(tun, "restore_check", side_effect=TimeoutError), \
+                mock.patch.object(tun.velocity, "write_field") as inverse:
+            with self.assertRaises(TimeoutError):
+                tun.restore_field(live, "collision.threshold", 0, {}, dict(value=200))
+            with self.assertRaises(tun.probe.BenchError):
+                tun.check_setter(live)
+            inverse.assert_not_called()
 
     def test_profile_read_never_invents_a_relation_or_forgets_the_original(self):
         live = mock.Mock(snapshots={}, expected_profile=None)
@@ -339,18 +364,23 @@ class TuningBench(ReturnBench):
         profile[3:] = [120, *words(delta)]
         if self.fail_at == "lost":
             raise TimeoutError("lost terminal")
-        return dict(ok=True, state="succeeded", status="OK", outcome="observed", completion="observed",
+        return dict(ok=True, profile="ess_rs", state="succeeded", status="OK", outcome="observed", completion="observed",
                     operation_id=handle.operation_id, target=4, address=4, generation=self.binding,
                     configuration_generation=self.configuration, host_serial=dict(known=True, generation=self.serial),
                     move_kind="relative", effective_native=delta, uncertain=False, staging_applied=True,
                     setup_execution="acknowledged", execution="acknowledged", staging_words=profile[1:])
 
     def _command(self, name, address, host, driver, kwargs):
+        if name == "tuning-candidates" and host == ("reset",):
+            return dict(ok=True)
         if name == "read-state" and self.fail_at == "return-drift" and len(self.moves) == 2:
             self.feedback_reads += 1
             if self.feedback_reads == 3:
                 self.state[4]["position"] = words(1)
         reply = super()._command(name, address, host, driver, kwargs)
+        if name == "tuning":
+            reply.update(target=address, address=2 if self.fail_at == "borrowed-field" else address,
+                         generation=self.binding, host_serial=dict(known=True, generation=self.serial))
         if name == "stop":
             reply["host_serial"]["known"] = True
             if self.fail_at == "wrong-stop" and address == 4:
@@ -429,14 +459,14 @@ class TuningGuardTest(unittest.TestCase):
     def test_pinned_setting_cannot_borrow_a_terminal_or_readback(self):
         baseline = records.load_baseline()
         self.args.image_level = "21"
-        pin = dict(address=4, binding_generation=3, serial_generation=2)
+        pin = dict(address=4, binding_generation=3, serial_generation=2, configuration_generation=5)
         reply = dict(ok=True, operation_id=10, address=4, target=4, generation=3, host_serial=dict(known=True, generation=2))
         for fault in ("terminal", "readback", "old", None):
             with self.subTest(fault=fault):
                 live = tun.Live(self.console, mock.Mock(), baseline, self.args, 5)
                 live.expected_profile = baseline["drives"]["4"]["reads"]["motion-profile"]["raw"]
                 live.snapshots["action_profile"] = pin
-                self.console.command.return_value = dict(reply, address=4)
+                self.console.command.return_value = dict(reply, address=4, configuration_generation=5)
                 outcome = dict(written=True, uncertain=False, reply=dict(reply, address=2 if fault == "terminal" else 4))
                 read = dict(reply, operation_id=9 if fault == "old" else 11, generation=4 if fault == "readback" else 3)
                 with mock.patch.object(records, "apply_write", return_value=outcome) as write, \
@@ -455,7 +485,8 @@ class TuningGuardTest(unittest.TestCase):
                                     "--image-level", "21", "--address", "4", "--cases", "T3"])
         args.position_relation = POSITION_RELATION
         baseline = records.load_baseline()
-        for fault in (None, "wrong-stop", "old-stop", "uncertain-stop", "return-drift", "lost", "replaced", "ack"):
+        for fault in (None, "wrong-stop", "old-stop", "uncertain-stop", "return-drift", "cleanup-drift",
+                      "lost", "replaced", "ack", "borrowed-field", "configuration", "setter"):
             with self.subTest(fault=fault):
                 console = TuningBench()
                 run = scenarios._Run(scenarios.folder_plan(args, baseline), mock.Mock())
@@ -466,34 +497,46 @@ class TuningGuardTest(unittest.TestCase):
                 live.expected_profile = list(live.snapshots["action_profile"]["original"])
                 console.fail_at = fault
                 with mock.patch.object(tun, "headroom"):
-                    if fault in ("return-drift", "lost", "replaced"):
+                    if fault in ("return-drift", "lost", "replaced", "configuration"):
                         with self.assertRaises((TimeoutError, tun.probe.BenchError)):
-                            tun.move_m(live)
+                            tun.move_m(live, before_return=(lambda _: setattr(console, "configuration", 15))
+                                       if fault == "configuration" else None)
                         self.assertEqual(len(console.moves), 2 if fault == "return-drift" else 1)
+                        self.assertTrue(live.pending_write)
                         continue
-                    trial = tun.move_m(live)
+                    def setting(current):
+                        with mock.patch.object(tun.velocity, "write_field", side_effect=lambda *a, **k: setattr(
+                                console, "configuration", 15)):
+                            tun.write(current, "filters.deviation-threshold", 4000)
+
+                    trial = tun.move_m(live, before_return=setting if fault == "setter" else None)
                 self.assertEqual(console.moves, [2000, -2000])
                 self.assertEqual(trial["returned_to"], trial["start_position"])
-                self.assertEqual(sum(name == "motion-profile-start-speed-relation" for name, _ in console.calls), 1)
-                if fault:
+                self.assertEqual(sum(name == "motion-profile-start-speed-relation" for name, _ in console.calls),
+                                 2 if fault == "setter" else 1)
+                if fault == "cleanup-drift":
+                    console.state[4]["position"] = words(1)
+                failed = fault not in (None, "setter")
+                if failed:
                     with self.assertRaises(tun.probe.BenchError):
                         scenarios._stop_restore(console, live, run, plan, 5, owner=4)
                 else:
                     scenarios._stop_restore(console, live, run, plan, 5, owner=4)
-                self.assertEqual(run.hold_selection, bool(fault))
+                self.assertEqual(run.hold_selection, failed)
                 inverses = [kw for name, kw in console.calls
                             if name == "motion-profile" and kw["host_args"] == ("restore",)]
-                self.assertEqual(len(inverses), 1 if fault in (None, "ack") else 0)
+                self.assertEqual(len(inverses), 1 if fault in (None, "ack", "setter", "borrowed-field") else 0)
                 self.assertFalse(any(name == "useaddr" for name, _ in console.calls))
 
     def test_return_profile_source_replacement_blocks_the_second_move(self):
-        pin = {"address": 4, "binding_generation": 3, "serial_generation": 2, "id": 8,
+        pin = {"address": 4, "binding_generation": 3, "serial_generation": 2, "id": 8, "configuration_generation": 5,
                "original": [30, 100, 100, 60, 0, 1], "current": [30, 100, 100, 60, 0, 1]}
         self.live.snapshots["action_profile"] = pin
         self.live.expected_profile = pin["original"]
         swapped = dict(pin, original=[30, 100, 100, 60, 0, 2], start_speed_relation_required=False)
         with mock.patch.object(records, "use_drive") as select, \
-                mock.patch.object(self.live, "checked", return_value=dict(address=4, target=4, generation=3)), \
+                mock.patch.object(self.live, "checked", return_value=dict(address=4, target=4, generation=3,
+                                                                         configuration_generation=5)), \
                 mock.patch.object(tun.position, "checked_profile", return_value=(swapped, {}, {})) as read:
             with self.assertRaisesRegex(tun.probe.BenchError, "source or binding changed"):
                 tun.motion_ready(self.live)
@@ -502,11 +545,13 @@ class TuningGuardTest(unittest.TestCase):
         self.assertEqual(self.live.pending_write, "tuning profile source")
 
     def test_return_staging_requires_matching_own_terminal(self):
-        terminal = dict(operation_id=7, target=4, address=4, generation=3, host_serial=dict(generation=2),
+        terminal = dict(profile="ess_rs", operation_id=7, target=4, address=4, generation=3,
+                        host_serial=dict(known=True, generation=2),
                         configuration_generation=5, move_kind="relative", effective_native=-2000, uncertain=False,
                         execution="acknowledged", setup_execution="acknowledged", staging_applied=True,
                         staging_words=[100, 100, 120, 65535, 63536])
         for override in ({}, dict(address=2), dict(configuration_generation=6), dict(execution="unknown"),
+                         dict(profile="tl57"), dict(host_serial=dict(known=False, generation=2)),
                          dict(staging_words=[100, 100, 120, 0, 2000])):
             with self.subTest(override=override):
                 live = tun.Live(self.console, mock.Mock(), {}, self.args, 5)
@@ -525,6 +570,36 @@ class TuningGuardTest(unittest.TestCase):
                 else:
                     self.assertEqual(live.expected_profile, [30, *terminal["staging_words"]])
                     self.assertIsNone(live.pending_write)
+
+    def test_lost_move_stops_once_only_while_synchronized(self):
+        baseline = records.load_baseline()
+        args = scenarios.arguments(["--scenario", "control-tuning", "--firmware", __file__, "--plan-only",
+                                    "--image-level", "21", "--address", "4", "--cases", "T3"])
+        args.position_relation = POSITION_RELATION
+        for fault in ("begin", "lost", "borrowed"):
+            for synchronized in (True, False):
+                with self.subTest(fault=fault, synchronized=synchronized):
+                    console = TuningBench()
+                    run = scenarios._Run(scenarios.folder_plan(args, baseline), mock.Mock())
+                    live = tun.Live(console, run, baseline, args, 5)
+                    live.facts = run.scenario["facts"]
+                    scenarios._pin_action_profile(live, run.scenario["restoration_plan"], 4)
+                    live.expected_profile = list(live.snapshots["action_profile"]["original"])
+                    console.synchronized = synchronized
+                    if fault == "begin":
+                        console.begin = mock.Mock(side_effect=TimeoutError)
+                    elif fault == "borrowed":
+                        console.wait = mock.Mock(return_value=dict(profile="tl57", operation_id=1))
+                    else:
+                        console.fail_at = "lost"
+                    with mock.patch.object(records, "check_input_agreement"), mock.patch.object(records, "use_drive"), \
+                            mock.patch.object(records, "read_group", return_value={}), mock.patch.object(tun, "headroom"), \
+                            mock.patch.object(tun, "case_threshold", side_effect=lambda live, out: tun.move_m(live)), \
+                            self.assertRaises((TimeoutError, tun.probe.BenchError)):
+                        tun.run_cases(live, args, ["T3"])
+                    self.assertTrue(live.pending_write)
+                    self.assertEqual(sum(name == "stop" for name, _ in console.calls), int(synchronized))
+                    self.assertLessEqual(len(console.moves), 1)
 
     def test_cleanup_proves_pinned_profile_inverse_before_releasing_selection(self):
         baseline = records.load_baseline()
@@ -658,6 +733,17 @@ class TuningGuardTest(unittest.TestCase):
             scenarios._stop_restore(self.console, self.live, self.live.run, dict(steps=[]), 5, owner=4)
         self.assertEqual([c.args[0] for c in self.console.command.call_args_list], ["alarm-clear"] + ["stop"] * 3)
         self.assertTrue(self.live.run.hold_selection)
+
+    def test_lost_brake_release_cannot_reach_an_enable_or_setting(self):
+        self.console.command.side_effect = TimeoutError("lost release")
+        with self.assertRaises(TimeoutError):
+            tun.brake_setup(self.live)
+        self.assertEqual(self.live.action_unconfirmed, "motor-release")
+        with self.assertRaises(tun.probe.BenchError):
+            self.live.checked("enable", address=4)
+        with self.assertRaises(tun.probe.BenchError):
+            tun.write(self.live, "io.y0", 0)
+        self.console.command.assert_called_once()
 
     def test_unconfirmed_stop_blocks_candidate_restore(self):
         self.console.command.return_value = dict(ok=False, execution="unknown")

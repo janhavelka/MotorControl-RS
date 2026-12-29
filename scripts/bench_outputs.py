@@ -535,25 +535,29 @@ def run_running(live):
 
 def _profile(live, action):
     import bench_motion as motion
+    import bench_position as position
+    live.snapshots['profile_unconfirmed'] = True
     reply = (motion.restore_profile(live.console, timeout_s=live.timeout) if action == 'restore' else
              motion.profile_snapshot(live.console, action, timeout_s=live.timeout))
     live.events.append({'command': 'motion-profile %s' % action, 'ok': reply.get('ok'), 'original': reply.get('original'),
                         'current': reply.get('current')})
-    return {k: reply.get(k) for k in ('original', 'current', 'restored', 'session_ok')}
+    position._binding(OWNER, reply)
+    pin = live.snapshots.get('profile')
+    if pin is None:
+        expected = live.baseline['drives'][str(OWNER)]['reads']['motion-profile']['raw']
+        if reply['original'] != expected or reply['current'] != expected:
+            raise probe.BenchError('output profile differs from the planned original')
+    elif (any(reply[k] != pin[k] for k in ('address', 'binding_generation', 'serial_generation', 'original'))
+          or reply['current'][0] != pin['original'][0]):
+        raise probe.BenchError('output profile original or binding changed')
+    live.snapshots['profile_unconfirmed'] = False
+    return {k: reply.get(k) for k in ('id', 'address', 'binding_generation', 'serial_generation',
+                                      'original', 'current', 'restored', 'session_ok')}
 
 
 def profile_refresh(live):
-    """Refresh the profile session before a move that follows a home or a
-    recovery: `motion-profile read` keeps the saved snapshot; when the binding
-    changed (recovery) it is refused, and the snapshot is forgotten and taken
-    again. The baseline words are then restored by the planner's stage route,
-    not by this replacement snapshot."""
-    try:
-        _profile(live, 'read')
-    except probe.BenchError:
-        live.checked('motion-profile', host_args=('forget',))
-        live.snapshots['profile_replaced'] = True
-        live.snapshots['profile_replacement'] = _profile(live, 'read')
+    """Keep the original across home and recovery. A changed binding ends the case."""
+    live.snapshots['profile_refresh'] = _profile(live, 'read')
 
 
 def run_arrival(live):
@@ -789,7 +793,7 @@ def run_alarm(live):
     for index in range(live.args.repetitions):
         _fresh_motion_reads(live)
         if index:
-            profile_refresh(live)  # The recovery after the previous alarm changed the binding.
+            profile_refresh(live)
             _fresh_motion_reads(live)
         handle = live.console.begin('move-relative', move_args=('2000', 'steps', 'native', '60', 'configured'),
                                     address=OWNER, timeout_s=max(live.timeout, 12))

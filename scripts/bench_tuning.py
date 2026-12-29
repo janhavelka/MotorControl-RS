@@ -345,7 +345,8 @@ class Live(starts.Live):
         reply = super().call(name, **kwargs)
         if name == "stop":
             self.last_stop = reply
-        if self.expected_profile is not None and name in ("stop", "read-state", "enable", "alarm-clear") and reply.get("ok"):
+        if self.expected_profile is not None and name in (
+                "stop", "read-state", "motor-release", "enable", "alarm-clear") and reply.get("ok"):
             address = kwargs["address"]
             if name == "stop":
                 check_stop(self, address, reply)
@@ -389,9 +390,11 @@ def check_setter(live):
 def write(live, key, value):
     """One ordinary write with its planned facts, read back (bench_velocity.write_field)."""
     binding = check_setter(live)
-    if key in ("io.y0", T12_KEY):
-        return velocity.write_field(live, key, value, binding=binding)
-    return velocity.write_field(live, key, value, expected_prior=baseline_value(live, key), binding=binding)
+    prior = None if key in ("io.y0", T12_KEY) else baseline_value(live, key)
+    ending = velocity.write_field(live, key, value, expected_prior=prior, binding=binding)
+    if binding:
+        profile_wiring(live, after_setting=True)
+    return ending
 
 
 def setter_step(live, key, value):
@@ -406,10 +409,14 @@ def setter_step(live, key, value):
 def restore_check(live, key, value):
     """``tuning candidates check`` of one field and value after the same fresh
     reads and stated facts as the setter: the admission without a frame."""
-    if vars(live).get("expected_profile") is not None:
+    pinned = vars(live).get("expected_profile") is not None
+    if pinned:
         profile_wiring(live)
-    records.use_drive(live.console, live.address, timeout_s=live.timeout)
-    records._prerequisites(live.console, setter_step(live, key, value), timeout_s=live.timeout)
+    else:
+        records.use_drive(live.console, live.address, timeout_s=live.timeout)
+    reads = records._prerequisites(live.console, setter_step(live, key, value), timeout_s=live.timeout)
+    if pinned:
+        records.check_restore_reads(reads, live.binding(live.address))
     group, _, name = key.partition(".")
     tokens = ("check", "control" if group == "control" else group, name, str(value), str(live.address))
     reply = live.call("tuning-candidates", host_args=tokens)
@@ -431,14 +438,21 @@ def restored_source(proof, receipt):
 
 
 def restore_field(live, key, base, proof, row):
-    """Keep the setter's actual source independent of the earlier admission check."""
+    """Recheck the original pin before the inverse and verify the setter's own source afterwards."""
     binding = check_setter(live)
     receipt = row.setdefault("restore", {})
+    live.pending_write = key  # A lost admission read must also block the outer finally path.
+    current = receipt["admission"] = restore_check(live, key, base)
+    if (not proven_restore(proof, base) or not proven_restore(current, base)
+            or current["pin_operation_id"] != proof["pin_operation_id"] or current["rule"] != proof["rule"]):
+        raise probe.BenchError("restore source changed before inverse for %s" % key)
+    live.pending_write = None
     receipt["readback"] = velocity.write_field(live, key, base, receipt=receipt, expected_prior=row["value"], binding=binding)
     if not restored_source(proof, receipt):
-        if "pending_write" in vars(live):
-            live.pending_write = key
+        live.pending_write = key
         raise probe.BenchError("restore source differs for %s" % key)
+    if binding:
+        profile_wiring(live, after_setting=True)
     return receipt["readback"]
 
 
@@ -450,13 +464,24 @@ def check_profile_source(live, profile):
         raise probe.BenchError("tuning profile, source or binding changed")
 
 
-def profile_wiring(live):
+def profile_wiring(live, *, after_setting=False):
     pin = live.snapshots["action_profile"]
+    if after_setting:
+        live.pending_write = "tuning setting generation"
     wiring = live.checked("wiring")
     if (wiring.get("target") != pin["address"] or wiring.get("address") != pin["address"]
             or wiring.get("generation") != pin["binding_generation"]):
         live.pending_write = "tuning profile binding"
         raise probe.BenchError("tuning selection or binding changed")
+    generation = wiring.get("configuration_generation")
+    expected = live.snapshots.get("setting_generation", pin.get("configuration_generation"))
+    if (type(generation) is not int or generation <= 0 or
+            (not after_setting and generation != expected)):
+        live.pending_write = "tuning configuration generation"
+        raise probe.BenchError("tuning configuration changed outside the checked setter")
+    if after_setting:
+        live.snapshots["setting_generation"] = generation
+        live.pending_write = None
     return wiring
 
 
@@ -467,6 +492,8 @@ def motion_ready(live, rpm=M_RPM):
         pin = live.snapshots["action_profile"]
         velocity.require_settled(live)
         live.move_configuration = None
+        # A failed refresh must also inhibit the candidate's finally-block inverse.
+        live.pending_write = "tuning profile source"
         wiring = profile_wiring(live)
         proof = live.snapshots.get("position_relation")
         if proof:
@@ -481,6 +508,8 @@ def motion_ready(live, rpm=M_RPM):
         else:
             profile, _, _ = position.checked_profile(live, address)
         check_profile_source(live, profile)
+        if profile["configuration_generation"] != wiring["configuration_generation"]:
+            raise probe.BenchError("tuning configuration changed during refresh")
         if proof:
             io = live.checked("io", driver_args=("read",), address=address)
             config = live.checked("read-config", address=address)
@@ -490,6 +519,7 @@ def motion_ready(live, rpm=M_RPM):
               or profile.get("start_speed_relation_required") is not False or profile["current"][0] > rpm):
             position._refuse(address, "independent tuning return evidence required")
         live.move_configuration = profile["configuration_generation"]
+        live.pending_write = None
         return profile
     records.use_drive(live.console, live.address, timeout_s=live.timeout)
     live.checked("read-config", address=live.address)
@@ -588,10 +618,11 @@ def relative(live, steps, rpm):
         terminal = live.console.wait(handle, release=True)
         if attempt is not None:
             attempt["terminal"] = {key: terminal.get(key) for key in
-                                   ("operation_id", "target", "address", "generation", "host_serial",
+                                   ("profile", "operation_id", "target", "address", "generation", "host_serial",
                                     "configuration_generation", "move_kind", "effective_native", "uncertain",
                                     "execution", "setup_execution", "staging_applied", "staging_words", "outcome")}
-            if (terminal.get("operation_id") == handle.operation_id and handle.operation_id > 0
+            if (terminal.get("profile") == "ess_rs" and (terminal.get("host_serial") or {}).get("known") is True
+                    and terminal.get("operation_id") == handle.operation_id and handle.operation_id > 0
                     and terminal.get("target") == terminal.get("address") == pin["address"]
                     and terminal.get("generation") == pin["binding_generation"]
                     and (terminal.get("host_serial") or {}).get("generation") == pin["serial_generation"]
@@ -606,7 +637,10 @@ def relative(live, steps, rpm):
         if recovered is not None:
             terminal = dict(terminal, recovered_while_silent=recovered)
     except BaseException:
-        prepared_stop(live)
+        if live.console.synchronized:
+            if attempt is not None:
+                attempt["stop_attempted"] = True
+            prepared_stop(live)
         raise
     return terminal, live.samples[first:]
 
@@ -662,6 +696,9 @@ def move_m(live, rpm=M_RPM, *, watch_brake_s=None, before_return=None, allow_err
     headroom(live)
     motion_ready(live, rpm)
     start = stopped_position(live)
+    if live.expected_profile is not None and live.snapshots.get("return_position", start) != start:
+        live.pending_write = "tuning return drift"
+        raise probe.BenchError("position changed after the previous tuning return")
     v0 = live.view()
     terminal, samples = relative(live, steps, rpm)
     if vars(live).get("pending_write"):
@@ -719,11 +756,15 @@ def move_m(live, rpm=M_RPM, *, watch_brake_s=None, before_return=None, allow_err
         if live.expected_profile is not None:
             first = live.samples[-1]["operation_id"]
             trial["return_settled"] = stopped_position(live)
-            if trial["return_settled"] != start or first == live.samples[-1]["operation_id"]:
+            if (trial["returned_to"] != start or trial["return_settled"] != start
+                    or first <= live.snapshots["tuning_moves"][-1]["operation_id"]
+                    or first >= live.samples[-1]["operation_id"]):
                 live.pending_write = "tuning return settlement"
                 raise probe.BenchError("tuning return did not settle at the original position")
         if trial["returned_to"] != start:
             raise probe.BenchError("return position differs; end tuning series")
+    if live.expected_profile is not None:
+        live.snapshots["return_position"] = start
     return trial
 
 
@@ -1322,7 +1363,9 @@ def run_cases(live, args, cases):
             elif kind == "collision":
                 case_collision(live, detail["cases"].setdefault(cid, {}))
         except BaseException:
-            if not live.stop_unconfirmed:
+            attempts = live.snapshots.get("tuning_moves", [])
+            stop_attempted = attempts and attempts[-1].get("stop_attempted")
+            if live.console.synchronized and not live.stop_unconfirmed and not stop_attempted:
                 try:
                     prepared_stop(live)
                 except (Exception, KeyboardInterrupt) as error:

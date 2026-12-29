@@ -301,6 +301,14 @@ selector state); each member has its own table and its own record read
   terminal. Every stop request turns all bench outputs off, so the selectors
   drop with the stop.
 
+[Stage 19 offline controls](reports/2026-12-28_ess_19.md#inputs-for-stage-20)
+bound unintended selections and stopping travel. P4 uses contact intervals
+including uncertainty. P6 simulates a second edge while the controller
+continues to permit one pulse per arm. P7 keeps slot 1 read-only. For slots
+2–8, compare each metric across both orders with a checked original,
+per-trial write evidence when changed and exact restoration. Overlapping
+bounds are indeterminate. None of these controls grants a physical result.
+
 Measured in [wired bench 13](reports/2026-11-19_wired_bench_13_pt_segments.md)
 (19 November 2026, `0x4EEA`/`0x0029`, subdivision 1000, ramps 100, trigger
 50 ms on `mosfet1`, drive-reported positions): W0a record 1 =

@@ -159,9 +159,9 @@ def addressed(item, address):
 
 class ComparisonConsole(WorkloadConsole):
     """Separate RAM per drive. Warm resets retain it but forget the host session."""
-    def __init__(self):
+    def __init__(self, start=30):
         super().__init__()
-        self.original = [30, 50, 50, 60, 0, 5000]
+        self.original = [start, 50, 50, 60, 0, 5000]
         self.profile = {a: self.original[:] for a in bench.DRIVES}
         self.home = {a: [0, 33, 60, 30, 100, 0, 0] for a in bench.DRIVES}
         self.results = {}
@@ -180,7 +180,7 @@ class ComparisonConsole(WorkloadConsole):
     def profile_view(self, ident):
         a = self.selected
         view = timed_profile(ident, self.profile_generation, self.restored)
-        view.update(address=a, serial_generation=3, current=self.profile[a], saved=self.saved,
+        view.update(address=a, serial_generation=3, original=self.original, current=self.profile[a], saved=self.saved,
                     start_speed_relation_required=self.revoked == a, start_speed_relation_valid=False,
                     relation_qualified_us=0, binding_generation=9)
         if self.restored:
@@ -213,10 +213,10 @@ class ComparisonConsole(WorkloadConsole):
             bits = steps & 0xFFFFFFFF
             item = move_terminal(ident)
             item["requested"]["numerator"] = steps
-            item["prerequisites"].update(target=a, negative_encoding_verified=True, start_speed=30)
+            item["prerequisites"].update(target=a, negative_encoding_verified=True, start_speed=self.original[0])
             item.update(native_rpm=rpm, effective_native=steps, displacement_native=steps,
                         staging_words=[50, 50, rpm, bits >> 16, bits & 65535])
-            self.profile[a] = [30, *item["staging_words"]]
+            self.profile[a] = [self.original[0], *item["staging_words"]]
             self.position[a] = (self.position[a] + steps) & 0xFFFFFFFF
             self.move_id = ident
         elif words[:2] == ["position", "interrupt"]:
@@ -225,7 +225,7 @@ class ComparisonConsole(WorkloadConsole):
                 return dict(reply, ok=False, result="busy", address=a, command="position-interrupt", operation_id=0)
             self.running_sample = True
             item = position_interrupt_terminal(ident, int(words[2]))
-            item["stored"].update(address=a, target=a, start_speed=30, acceleration_time=50, deceleration_time=50,
+            item["stored"].update(address=a, target=a, start_speed=self.original[0], acceleration_time=50, deceleration_time=50,
                                   speed=original["native_rpm"], target_bits=original["effective_native"] & 0xFFFFFFFF)
             item.update(native_rpm=original["native_rpm"], staging_words=original["staging_words"])
             original.update(ok=False, state="failed", outcome="cancelled", completion="not_observed",
@@ -258,7 +258,7 @@ class ComparisonConsole(WorkloadConsole):
         a = self.selected
         self.position[a] = ((self.position[a] if name == "moveby" else self.boot_zero) + int(command.split()[1])) & 0xFFFFFFFF
         target = self.position[a] if name == "moveto" else int(command.split()[1])
-        self.profile[a] = [30, *(self.ramps[k] for k in ("accel", "decel", "speed")),
+        self.profile[a] = [self.original[0], *(self.ramps[k] for k in ("accel", "decel", "speed")),
                            (target >> 16) & 65535, target & 65535]
         return dict(ok=True, command=name, type="simple_move", id=ident, command_id=ident, address=a,
                     operation_id=ident + 100, move_operation_id=ident + 101, pending=False, uncertain=False,
@@ -466,7 +466,8 @@ class StressCleanupTests(unittest.TestCase):
 
     def test_comparison_mixes(self):
         for mix, count in (("standard", 5), ("extended", 12)):
-            console = self.console = ComparisonConsole()
+            # Synthetic startup control outside the drive 4 word 30 hold.
+            console = self.console = ComparisonConsole(start=29)
             baseline = {a: list(words) for a, words in console.home.items()}
             names = [name for name in bench.MIXES[mix] if name != "home"]
             self.assertEqual(len(names), count)
@@ -580,7 +581,7 @@ class StressCleanupTests(unittest.TestCase):
                           for i, v in enumerate([1, 2, 3, 0])] * 2)
 
     def test_peer_emergency_does_not_reuse_prior_case_stop(self):
-        console = self.console = ComparisonConsole()
+        console = self.console = ComparisonConsole(start=29)
         addresses = iter([4, 1])
         choose = random.Random.choice
 
@@ -751,9 +752,23 @@ class StressCleanupTests(unittest.TestCase):
                 self.assertEqual(console.sent.count("motion-profile restore"), 1)
                 self.assertNotIn("motion-profile forget", console.sent)
 
+    def test_drive_four_word_30_cannot_use_startup_or_reset(self):
+        choose = random.Random.choice
+        for case, selected in (("plain", 4), ("simple_boot", 1)):
+            self.console = ComparisonConsole()
+            def pick(rng, seq):
+                return selected if seq == [1, 2, 4] else choose(rng, seq)
+            with self.subTest(case=case), mock.patch.object(random.Random, "choice", pick):
+                data = self.invoke("--mix", "extended", "--only", case, "--addresses", "1,2,4",
+                                   "--skip", "home", "--cases", "1")
+                self.assertIn("PROFILE_READINESS", str(data["anomalies"]))
+                self.assertEqual(data["completed"], 0)
+                self.assertNotIn("simulated reset", self.console.sent)
+                self.assertFalse(any(c.startswith(("move ", "moveto ")) for c in self.console.sent))
+
     def test_reset_cannot_erase_revocation_on_any_participant(self):
         for name, revoked in (("simple_boot", 1), ("mcu_reset", 4)):
-            self.console = ComparisonConsole()
+            self.console = ComparisonConsole(start=29)
             self.console.revoked = revoked
             with self.subTest(case=name), mock.patch.object(random.Random, "choice", return_value=1):
                 data = self.invoke("--mix", "extended", "--only", name, "--addresses", "1,2,4",

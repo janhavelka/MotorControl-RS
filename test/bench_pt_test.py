@@ -301,6 +301,8 @@ class ComparisonTest(unittest.TestCase):
             rows = [trial(i, slot, word) for i, word in enumerate((0, 60, 180, 180, 60, 0), 1)]
             self.assertEqual(grade(slot, rows, "duration"), "decreasing")
             self.assertEqual(grade(slot, rows, "on_to_running"), "indeterminate")
+            for change in (dict(written=False), dict(operation_id=7)):
+                self.assertEqual(grade(slot, [rows[0], dict(rows[1], **change), *rows[2:]], "duration"), "FAIL")
             for fault in (dict(address=2), dict(slot=1), dict(operation_id=1), dict(readback=60),
                           dict(ending=60), dict(restored=False)):
                 self.assertEqual(grade(slot, rows[:-1] + [dict(rows[-1], **fault)], "duration"), "FAIL")

@@ -244,8 +244,10 @@ readback failure remain open; passing later reads do not resolve them.
 
 The [19 G0 crosswalk](reports/2026-12-28_ess_19.md#case-crosswalk) links
 the selected-drive return, tuning inverse and PT one-edge checks to the
-same owner on both frontends. These simulated checks leave the physical
-observations and image-specific companions intact.
+same owner on both frontends. The 23 revised exclusions per image cover
+tuning, the ordinary start word, PT controls, group members, K2 and link
+cases. The original observations and image-specific companions remain
+unchanged. A verified inverse gives no activation or persistence credit.
 
 [Stage 16](reports/2026-12-27_ess_16.md) updates 22 existing PT keys per
 image. P3 checks this session's P1 and P3s checks P11. Slot and sentinel

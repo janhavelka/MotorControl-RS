@@ -326,9 +326,12 @@ def _run_phase(console, phase, record, address=None, declare_unconnected=False, 
                 raise BenchError('enable transition was not reported')
             stop('fast'); state()
         elif phase in MOTION_PHASES:
+            import bench_records
             # Reading the fixture refreshes current profile/provenance but keeps
             # the original saved words. It sends no setting write.
             record['profile'] = fixture('read')
+            if bench_records.needs_activation(address, record['profile']['current'][0]):
+                raise BenchError('direct phases lack drive 4 minimum rpm and activation evidence')
             # A fresh profile cannot qualify RPM or lift a revoked move guard.
             before_move = state()
             # The absolute experiments retain the example's recorded raw

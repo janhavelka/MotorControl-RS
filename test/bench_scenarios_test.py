@@ -1541,15 +1541,81 @@ class StopInputsPlanTest(unittest.TestCase):
             with self.assertRaises(probe.BenchError):
                 scenarios._pin_action_profile(live, plan)
 
+    def test_output_refresh_cannot_replace_the_original_or_fall_back(self):
+        import bench_motion
+        words = [29, 100, 100, 60, 0, 0]
+        pin = dict(id=1, address=4, binding_generation=2, serial_generation=3, original=words,
+                   current=words, saved=True, configuration_generation=5, closure_qualified=True, session_ok=True)
+        for result in (probe.BenchError('lost read'), dict(pin, binding_generation=3),
+                       dict(pin, original=words[:-1] + [10]), dict(pin, serial_generation=4)):
+            with self.subTest(result=result):
+                console, run = Mock(), Mock(hold_selection=False)
+                console.command.return_value = dict(ok=True, execution='acknowledged', outcome='observed')
+                live = scenarios.bench_out.Live(console, run, {}, Mock(case='O7'), {}, 5)
+                live.snapshots['profile'] = pin
+                with patch.object(bench_motion, 'profile_snapshot', side_effect=[result, pin]) as read:
+                    with self.assertRaises(probe.BenchError):
+                        scenarios.bench_out.profile_refresh(live)
+                    read.assert_called_once()
+                console.command.assert_not_called()
+                with patch.object(scenarios.records, 'enabled_idle') as enable, \
+                        patch.object(scenarios.records, 'restore') as restore, self.assertRaises(probe.BenchError):
+                    scenarios._outputs_restore(console, live, run, {'steps': [{'key': 'profile.target'}]}, 5)
+                self.assertTrue(run.hold_selection)
+                self.assertEqual(console.command.call_args.args[0], 'stop')
+                enable.assert_not_called()
+                restore.assert_not_called()
+
+    def test_output_cleanup_rechecks_the_pin_before_one_inverse(self):
+        import bench_motion
+        words = [29, 100, 100, 60, 0, 0]
+        pin = dict(id=1, address=4, binding_generation=2, serial_generation=3, original=words,
+                   current=words, saved=True, configuration_generation=5, closure_qualified=True, session_ok=True)
+        plan = dict(steps=[dict(key='profile.target', write=dict(command='motion-profile-stage'))])
+        for changed in (True, False):
+            console, run = Mock(), Mock(hold_selection=False)
+            console.command.return_value = dict(ok=True, execution='acknowledged', outcome='observed')
+            live = scenarios.bench_out.Live(console, run, scenarios.records.load_baseline(), Mock(case='O7'), {}, 5)
+            live.baseline['drives']['4']['reads']['motion-profile']['raw'] = words
+            refresh = dict(pin, id=2, binding_generation=9 if changed else 2, current=words[:-1] + [200])
+            with patch.object(bench_motion, 'profile_snapshot', side_effect=[pin, refresh]), \
+                    patch.object(bench_motion, 'restore_profile', return_value=dict(pin, id=3, restored=True)) as inverse, \
+                    patch.object(scenarios.records, 'enabled_idle'), \
+                    patch.object(scenarios.records, 'restore', return_value=[]) as fields:
+                live.snapshots['profile'] = scenarios.bench_out._profile(live, 'read')
+                if changed:
+                    with self.assertRaises(probe.BenchError):
+                        scenarios._outputs_restore(console, live, run, plan, 5)
+                    inverse.assert_not_called()
+                    fields.assert_not_called()
+                    self.assertTrue(run.hold_selection)
+                else:
+                    scenarios._outputs_restore(console, live, run, plan, 5)
+                    inverse.assert_called_once()
+                    self.assertTrue(fields.call_args.args[1]['steps'][0]['verify_only'])
+                    self.assertEqual(fields.call_args.kwargs['binding'], (4, 2, 3))
+
+    def test_output_setup_abort_cannot_stage_a_profile_without_a_pin(self):
+        console, run = Mock(), Mock(hold_selection=False)
+        console.command.return_value = dict(ok=True, execution='acknowledged', outcome='observed')
+        live = scenarios.bench_out.Live(console, run, {}, Mock(case='O4'), {}, 5)
+        plan = dict(steps=[dict(key='profile.target', write=dict(command='motion-profile-stage'))])
+        with patch.object(scenarios.records, 'enabled_idle'), patch.object(scenarios.records, 'restore', return_value=[]) as fields:
+            scenarios._outputs_restore(console, live, run, plan, 5)
+        self.assertTrue(fields.call_args.args[1]['steps'][0].get('verify_only'))
+
     def test_failed_output_profile_restore_does_not_fall_through_to_another_write(self):
         console, run = Mock(), Mock(hold_selection=False)
         live = scenarios.bench_out.Live(console, run, {}, Mock(case='O4'), {}, 5)
-        live.snapshots['profile'] = {}
+        pin = dict(binding_generation=2, serial_generation=3, original=[29, 100, 100, 60, 0, 0])
+        live.snapshots['profile'] = pin
+        refresh = dict(pin, current=[29, 100, 100, 60, 0, 200])
         console.command.return_value = dict(ok=True, execution='acknowledged', outcome='observed')
         with patch.object(scenarios.records, 'enabled_idle'), patch.object(scenarios.records, 'restore') as restore, \
-                patch.object(scenarios.bench_out, '_profile', side_effect=probe.BenchError('lost reply')), \
+                patch.object(scenarios.bench_out, '_profile', side_effect=[refresh, probe.BenchError('lost reply')]) as profile, \
                 self.assertRaises(probe.BenchError):
             scenarios._outputs_restore(console, live, run, {'steps': [{'key': 'profile.target'}]}, 5)
+        self.assertEqual([call.args[1] for call in profile.call_args_list], ['read', 'restore'])
         self.assertTrue(run.hold_selection)
         restore.assert_not_called()
 
@@ -2482,6 +2548,21 @@ class GroupLayoutTest(unittest.TestCase):
 
 
 class PositionEvidenceTest(unittest.TestCase):
+    def test_planned_inverse_cannot_supply_a_missing_drive_four_measurement(self):
+        for name, options in (('outputs', ['--case', 'O4']), ('alarms-failures', ['--cases', 'A1']),
+                              ('pt-segments', ['--cases', 'P1']), ('input-start-single', ['--cases', 'A1']),
+                              ('input-start-shared', ['--cases', 'B1']), ('position-interrupt', ['--cases', 'E1'])):
+            with self.subTest(scenario=name):
+                args = scenarios.arguments(['--scenario', name, '--plan-only', '--address', '4',
+                                            '--image-level', '21', '--firmware', __file__, '--evidence-mib', '64',
+                                            '--evidence-records', '200000', *options])
+                plan = scenarios.folder_plan(args, fakes.BASELINE)
+                self.assertIn('activation', plan['bounds']['position_hold'])
+        for args in (self.args(case='L3'), self.args(case='S1', stop=True)):
+            self.assertIn('position_hold', scenarios.folder_plan(args, fakes.BASELINE)['bounds'])
+        for args in (self.args(POSITION_RELATION), self.args(case='S4'), self.args(case='L1', address=2)):
+            self.assertNotIn('position_hold', scenarios.folder_plan(args, fakes.BASELINE)['bounds'])
+
     def test_drive_four_word_30_requires_activation_evidence(self):
         relation = dict(POSITION_RELATION)
         relation.pop("activation_evidence", None)

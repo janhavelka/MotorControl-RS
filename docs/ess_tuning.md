@@ -235,6 +235,13 @@ for four drives per host serial session; a drive whose read found every slot
 taken has no pin, and every change to that group on it refuses `pin_required`
 before TX, so no write is admitted without its restoration route.
 
+The [tuning harness](bench_scenarios.md#control-and-tuning-wired-bench-15)
+checks the same pin ID, word and rule again before an inverse. It
+compares the setter terminal with that admission and verifies the
+restored value on the selected drive. A lost source or unconfirmed
+stop blocks further writes. A successful return also requires fresh,
+stable position evidence on that drive.
+
 Stored readback qualifies the stored word only. All FC06-shaped observations
 of the experiments before wired bench 15 remain source-unconfirmed; on the
 wired bench, with confirmed replies, the writes are acknowledged and read back.

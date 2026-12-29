@@ -213,18 +213,21 @@ def start_speed_intervals(slot, rows, measure):
     original = rows[0].get("original")
     if type(original) is not int or not 0 <= original <= 180 or slot == 1 and original != 0:
         return "FAIL"
-    ids = set()
+    previous = 0
     for row in rows:
         operation = row.get("operation_id")
         if (any(type(row.get(k)) is not int for k in ("address", "slot", "word", "readback", "original", "ending"))
                 or row["address"] != 4 or row["slot"] != slot or row["readback"] != row["word"]
                 or row["original"] != original or row["ending"] != original or row.get("restored") is not True
-                or type(operation) is not int or operation <= 0 or operation in ids
-                or slot == 1 and row.get("written") is not False):
+                or type(operation) is not int or operation <= previous
+                or type(row.get("written")) is not bool
+                or slot == 1 and row["written"]
+                or row["word"] != original and not row["written"]):
             return "FAIL"
-        ids.add(operation)
+        previous = operation
     for row in rows:
-        if (row.get("lost_edges") != 0 or row.get("running_bracketed") is not True
+        if (any(type(row.get(k)) is not int for k in ("lost_edges", "y0_function", "transitions"))
+                or row["lost_edges"] != 0 or row.get("running_bracketed") is not True
                 or row.get("y0_function") != 2 or row.get("aux1_inverted") is not True
                 or row.get("transitions") != 2
                 or not _interval(row.get(measure))):

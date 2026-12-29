@@ -328,6 +328,12 @@ show drive 1 stored 40, 31 and 0 in separate trials and read back 30
 after each restore. The shared PT/PV words at `0x0130–0x013F` use a
 different signed domain. They supply no evidence for this conversion.
 
+For drive 4 word 30 the [bench evidence](bench_scenarios.md#selected-position-evidence)
+must identify both the independently measured minimum rpm and when the
+setting takes effect. Verify the exact raw configuration, polarity and
+input functions again before dispatch. A startup flag, stored readback
+or restored profile cannot provide these observations.
+
 The start-speed setter uses `DriverContext`, a one-field
 `DriverGroup::POSITION_START_SPEED`, group-local selection bit 0 and a named
 `DriverRequest::positionStartSpeed` value. The

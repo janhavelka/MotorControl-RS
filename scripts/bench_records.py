@@ -2058,6 +2058,17 @@ def needs_activation(address, word):
     return address == FIXTURE["y0_owner"] and word == 30
 
 
+def check_position_plan(bounds, baseline, entries, facts):
+    """Keep missing fixture evidence separate from an available profile inverse."""
+    address = FIXTURE["y0_owner"]
+    if not any(e["drive"] == address and e["key"] == "profile.target" for e in entries):
+        return
+    word = baseline["drives"][str(address)]["reads"]["motion-profile"]["raw"][0]
+    member = facts.get(str(address), {})
+    if needs_activation(address, word) and not (member.get("position_relation") or member.get("group_relation")):
+        bounds["position_hold"] = "drive 4 word 30 needs independent minimum rpm and activation evidence"
+
+
 def start_speed_matches(relation, address, word, config, functions):
     """Only explicit evidence can relate a native word to a minimum position speed."""
     return (isinstance(relation, dict) and
@@ -2296,7 +2307,7 @@ def _uncertain(result: dict) -> bool:
 
 
 def trial_command(live, send, name, **kwargs):
-    """Keep a lost stop, enable or clear latched across trial and cleanup."""
+    """Keep a lost stop, release, enable or clear latched across trial and cleanup."""
     if name == "stop":
         if live.stop_unconfirmed:
             raise BenchError("stop unconfirmed; no replay")
@@ -2306,7 +2317,7 @@ def trial_command(live, send, name, **kwargs):
             raise BenchError("stop unconfirmed on drive %d" % kwargs["address"])
         live.stop_unconfirmed = False
         return reply
-    if name not in ("enable", "alarm-clear"):
+    if name not in ("motor-release", "enable", "alarm-clear"):
         return send(name, **kwargs)
     if live.stop_unconfirmed or live.action_unconfirmed:
         raise BenchError("unconfirmed action; no replay")
@@ -2672,6 +2683,8 @@ def restore(console, plan: dict, *, timeout_s=5.0, snapshots=None, binding=None)
         current, before = (readback(console, step, timeout_s=timeout_s) if step["route"] == "ordinary"
                            else _experiment_read(console, step, timeout_s))
         entry["before"] = current
+        if binding and step.get("verify_only") and step["route"] == "ordinary" and not stage_step(step):
+            read_binding(before.get("reply") or {}, step["drive"], binding)
         if step.get("prior_uncertain"):
             entry.update(ending=current, uncertain=True, reason="unconfirmed trial write; readback only, no replay")
             stop = True

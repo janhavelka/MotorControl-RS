@@ -133,7 +133,7 @@ Record later physical results in 12 with the original case IDs.
 | 07 | Complete | [Velocity, JOG and PV review](../../reports/2026-12-28_ess_07.md#independent-review) · G0 only. F2, PV6 cleanup and selector checks passed. First PV6 and R5 failures, A11e and unowned input transitions remain open. |
 | 08 | Blocked | [27 December tuning](../../reports/2026-12-27_ess_08.md) · Qualify returns, start speed and setting effects separately. Keep T12 FAIL. |
 | 11 | Blocked | [28 December independent review](../../reports/2026-12-28_ess_11.md#independent-review-findings) · Offline checks passed. G2 needs drive 4 minimum rpm and activation evidence for word 30 on the exact layout, a compatible image and fresh per-member checks. L9 stays plan-only. |
-| 19 | Partial | [Independent review](../../reports/2026-12-28_ess_19.md#independent-review) · Checking tuning CLI and cleanup, drive 4 evidence and PT slot inverses at G0. |
+| 19 | Complete | [29 December independent review](../../reports/2026-12-28_ess_19.md#independent-review) · G0 only. Return, stop, inverse and PT controls passed. Drive 4 word 30 still needs independent minimum rpm and activation evidence. [Inputs for 20](../../reports/2026-12-28_ess_19.md#inputs-for-stage-20). |
 | 20 | Pending | Single runner with real adapters, simulated runs and complete grading |
 | 21 | Pending | Tested software and frozen candidate with separate fixture plans |
 | 12 | Pending | Physical campaign, exclusions and image-specific workload results |

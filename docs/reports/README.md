@@ -13,6 +13,10 @@ maps cases to their evidence. Earlier records are in the [archive](../archive/RE
 
 ## December 2026
 
+### 29 December
+
+- [ESS driver 19 · Offline driver and recovery review](2026-12-28_ess_19.md#independent-review)
+
 ### 28 December
 
 - [ESS driver 07 · Velocity, JOG and stored speed records](2026-12-28_ess_07.md)

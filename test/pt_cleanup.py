@@ -241,6 +241,18 @@ class CleanupTest(unittest.TestCase):
                 pt.write_field(live, 4, "records.start", 60, index=2)
         self.assertFalse(self.console.writes)
 
+    def test_p7_cannot_plan_a_slot_one_start_write(self):
+        self.start(4)
+        scenario = self.run.scenario
+        fields = scenario["write_list"]
+        fields.append(dict(drive=4, key="records.start", index=1, candidate=60))
+        scenario["restoration_plan"] = records.restoration_plan(self.baseline, fields, "21", scenario["facts"])
+        live = pt.Live(self.console, self.run, self.baseline, self.args, 5)
+        with self.assertRaises(probe.BenchError):
+            with pt.case_scope(live, "P1", {}, [4]):
+                pt.write_field(live, 4, "records.start", 60, index=1)
+        self.assertFalse(self.console.writes)
+
     def test_p7_shared_start_round_trip_and_lost_ack(self):
         for slot in range(2, 9):
             for lost in (False, True):

@@ -348,7 +348,11 @@ old value, reply end of the first sample with the new value] relative to the
 edge, and overlap is reported as a relationship. `outputs.json` keeps the
 edges, writes, samples, rows and analysis. Restoration begins with the
 prepared `stop fast`. The plan covers the profile for motion cases and
-`home restore` for O7 and O7h. A failed profile restore ends the attempt.
+`home restore` for O7 and O7h. A lost read, changed binding or
+different original ends the attempt. Keep the saved snapshot and the
+selection. A confirmed stop and standstill must precede the one inverse.
+The remaining plan can only verify profile words. O7, O7h and O9 cannot
+use a replacement snapshot to continue after recovery.
 Check the per-level verdicts in `result.json`. Older summaries could mark
 the workload verified even when a required level was indeterminate.
 
@@ -671,7 +675,9 @@ A verified reset needs a new source even if the numeric generation repeats.
 The extended mix includes `mcu_reset` and `simple_boot`. Before any reset,
 including recovery, inspect `reset_profiles` for every participating drive.
 A required start-speed relation blocks the reset. A reset would erase the
-qualification or revocation. K2 cannot reinstall that evidence. The final
+qualification or revocation. K2 cannot reinstall that evidence.
+Drive 4 word 30 blocks both startup and reset on this path, even if the
+firmware currently reports no qualification requirement. The final
 interlock checks drives 1, 2 and 4 for stable position, RUNNING clear, zero
 speed, no alarm and no input function 7–17 assigned. The reset case compares
 the 32-bit position before and after the reset with a 20-count tolerance
@@ -804,12 +810,15 @@ With the timer firmware built locally, inspect the plan without a port.
 python scripts/bench_scenarios.py --scenario limits --address 4 --image-level 20 --cases L1 --over-limit 0 --position-relation build/synthetic-l1.json --firmware .pio/build/bench_s3_load_timer/firmware.bin --plan-only
 ```
 
-Inspect `restoration_plan.admissible` and `refused` even on a successful
-plan-only exit. Omit the relation for a negative control. A real record
+Inspect `bounds.position_hold`, `restoration_plan.admissible` and
+`refused` even on a successful plan-only exit. A known inverse alone
+cannot authorize a position move. The hold blocks opening the port.
+Omit the relation for a negative control. A real record
 must identify the independent source in `evidence`. The caller verifies
 it and supplies the exact post-setup raw configuration, X0–X3 functions,
-address, raw word (0..3000) and minimum rpm (1..3000). Only `measured_at`
-is optional. It records source time as text. Never supply controller
+address, raw word (0..3000) and minimum rpm (1..3000). For drive 4
+word 30 also identify the activation observation in `activation_evidence`.
+The optional `measured_at` records source time as text. Never supply controller
 timestamps in this file. No conversion from word 30 has been established.
 A minimum above 60 refuses the planned request. Never increase the request.
 
@@ -836,8 +845,10 @@ identify completed snapshot replies. The firmware applies its separate
 observation deadline through dispatch. Zero disables only timed expiry
 of that application evidence.
 
-This option excludes group, input-start, output, stress and stored PT
-campaigns. Their reads cannot qualify a revoked drive. V1 retains its
+This option does not install group, input-start, output or stress
+evidence. The single-drive PT option covers its serial return only.
+The shared record START words have separate rules. Direct motion phases
+cannot install the drive 4 evidence and refuse word 30. V1 retains its
 separate `--v1-restore-relation` and exact original-word restoration.
 See the [stage 13 caller inventory](reports/2026-12-27_ess_13.md#callers).
 
@@ -1092,7 +1103,8 @@ The JSON object must name the integer `address`, baseline `raw_word`,
 independently established `minimum_rpm` (1 to 3000), the full `config`
 object from `drives[<address>].reads.config.raw`, the `input_functions`
 array in X0 to X3 order from `drives[<address>].reads.io.raw[1:5]`
-and a nonblank `evidence` string identifying the source.
+and a nonblank `evidence` string identifying the source. Drive 4 also
+needs `activation_evidence` for word 30.
 Check that the source applies to this drive and firmware. The tool
 checks the record against the baseline and fresh reads, including
 identity. It cannot certify the source. Keep V1 blocked if the
@@ -1165,6 +1177,9 @@ After a confirmed start and reconciliation, retrace at most the measured
 
 The harness checks the fresh prior before the setter, the changed word
 before restoring and the terminal source against the admission check.
+Recheck the D7 source ID, word and rule before dispatching the inverse.
+A lost or changed source blocks further setters. Only a confirmed setting
+can advance the expected configuration generation.
 Final settings checks are read-only. A mismatch needs separate resolution.
 An unconfirmed stop or write blocks replay and further restoration writes.
 Motion cases pin the original six-word profile and check the same binding
@@ -1174,6 +1189,10 @@ evidence for the exact configuration and inputs. The record's
 `activation_evidence` field identifies the separate activation observation.
 The minimum must cover the 120 rpm return. A five-word inverse requires
 the owner's echo and a fresh six-word readback before selection changes.
+Two later reads must agree at the original position after each return.
+Check the position again before the next move and during cleanup. After a
+lost move result, retain the attempt and issue the prepared stop once
+while the console remains synchronized.
 Preserve partial trials and inspect the JSONL on an abort. The separate
 `0x0020` setter has its own procedure.
 
@@ -1301,7 +1320,10 @@ Every reset or reflash follows `before_flash_check` in the same session; the
 drive under test then starts its motion, the deliberate D11 deviation. Cases:
 R0 (image regression), RV (`recover` during velocity), H1, H2, W1, W2, W3, G1,
 G2, PR (a separate baseline comparison and profile restoration for 1, 2, 4).
-PR cannot replace the original snapshot of a stress case. L4 checks
+PR cannot replace the original snapshot of a stress case. Link cases R0,
+H1, W2, G1, G2, L3, L4 and U1 require drive 4 position evidence. The
++200 check move in link L1 has the same requirement. This L1 is separate
+from the limits trial. L4 checks
 the [original profile on each member](reports/2026-12-27_offline_followup.md#multiple-drives)
 before switching, with no second cleanup if a stop or inverse fails.
 L1–L4 and U1 require hands-on cable pulls and are deferred. The harness

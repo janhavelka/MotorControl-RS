@@ -7344,7 +7344,7 @@
    "firmware": "0x0029",
    "level": "read back",
    "gate": "G1",
-   "exclusion": "Need listed candidate at pin and current algorithm 3 with same-drive restore to the original source ID"
+   "exclusion": "Need listed candidate at pin and current algorithm 3 with same-drive restore to the original source ID. Recheck the D7 source before the inverse and in its terminal"
   },
   "control_settings_update:BASE_CURRENT_PERCENT": {
    "drive": 1,
@@ -7365,7 +7365,7 @@
    "firmware": "0x0029",
    "level": "read back",
    "gate": "G1",
-   "exclusion": "Need listed half-pin candidate at raw 3 with original D7 restore. Holding current requires measurement"
+   "exclusion": "Need listed half-pin candidate at raw 3 with original D7 restore. Holding current requires measurement. Recheck the D7 source before the inverse and in its terminal"
   },
   "control_settings_update:ControlAlgorithm.OPEN_LOOP": {
    "drive": 1,
@@ -8123,14 +8123,14 @@
    "firmware": "0x0029",
    "level": "read back",
    "gate": "G1",
-   "exclusion": "Need isolated 200 with checked D7 restore to raw 0 on the same drive. No alias to 003B"
+   "exclusion": "Need isolated 200 with checked D7 restore to raw 0 on the same drive. No alias to 003B. Recheck the D7 source before the inverse and in its terminal"
   },
   "tuning_collision_update:COLLISION_CURRENT_0123": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "read back",
    "gate": "G1",
-   "exclusion": "Need isolated 50 with checked D7 restore to raw 0 on the same drive. No alias to 003C"
+   "exclusion": "Need isolated 50 with checked D7 restore to raw 0 on the same drive. No alias to 003C. Recheck the D7 source before the inverse and in its terminal"
   },
   "tuning_collision_update:tuning collision set FIELD INTEGER": {
    "drive": 1,
@@ -10881,7 +10881,7 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G3",
-   "exclusion": "Need owner access and an independently bounded stop for L1. No link interruption under current authorization"
+   "exclusion": "Need owner access and an independently bounded stop for L1. No link interruption under current authorization. Drive 4 word 30 needs independent minimum rpm and activation evidence for the +200 check move"
   },
   "bounded_discovery:discover#L2b": {
    "drive": 4,
@@ -10895,21 +10895,21 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G3",
-   "exclusion": "Need owner access and an independently bounded stop for L3. No link interruption under current authorization"
+   "exclusion": "Need owner access and an independently bounded stop for L3. No link interruption under current authorization. Drive 4 word 30 needs independent minimum rpm and activation evidence"
   },
   "bounded_discovery:discover#L4": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G3",
-   "exclusion": "Need owner access and an independently bounded stop for L4. No link interruption under current authorization"
+   "exclusion": "Need owner access and an independently bounded stop for L4. No link interruption under current authorization. Drive 4 word 30 needs independent minimum rpm and activation evidence"
   },
   "bounded_discovery:discover#U1": {
    "drive": 4,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G3",
-   "exclusion": "Need owner access and an independently bounded stop for U1. No link interruption under current authorization"
+   "exclusion": "Need owner access and an independently bounded stop for U1. No link interruption under current authorization. Drive 4 word 30 needs independent minimum rpm and activation evidence"
   },
   "bounded_discovery:discover#D17": {
    "drive": 1,
@@ -11050,14 +11050,14 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Stage 12 needs one hour on 1, 2 and 4 with declared wiring, cross-reads and --skip home. Verify all five case types and cleanup"
+   "exclusion": "Stage 12 needs one hour on 1, 2 and 4 with declared wiring, cross-reads and --skip home. Verify all five case types and cleanup. Drive 4 word 30 needs independent minimum rpm and activation evidence"
   },
   "move_relative:group move relative#K2-extended": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Stage 12 needs one hour across twelve non-home case types with per-drive cleanup, checked reset interlocks and peer reads"
+   "exclusion": "Stage 12 needs one hour across twelve non-home case types with per-drive cleanup, checked reset interlocks and peer reads. Drive 4 word 30 needs independent minimum rpm and activation evidence"
   },
   "move_relative:group move relative#FieldCore": {
    "drive": 1,
@@ -12540,7 +12540,7 @@
    "firmware": "0x0029",
    "gate": "G2",
    "level": "drive-reported",
-   "exclusion": "Before G1 capture the original profile and start-speed facts for this member. Need independent result and verified return"
+   "exclusion": "Before G1 capture the original profile and start-speed facts for this member. Need independent result and verified return. Drive 4 word 30 needs independent minimum rpm and activation evidence"
   },
   "move_relative:group move relative#G3-d2": {
    "drive": 2,
@@ -12554,7 +12554,7 @@
    "firmware": "0x0029",
    "gate": "G2",
    "level": "drive-reported",
-   "exclusion": "Before G3 capture the original profile and start-speed facts for this member. Need independent result and verified return"
+   "exclusion": "Before G3 capture the original profile and start-speed facts for this member. Need independent result and verified return. Drive 4 word 30 needs independent minimum rpm and activation evidence"
   },
   "move_relative:group move relative#G4-d2": {
    "drive": 2,
@@ -12568,7 +12568,7 @@
    "firmware": "0x0029",
    "gate": "G2",
    "level": "drive-reported",
-   "exclusion": "Before G4 capture the original profile and start-speed facts for this member. Need independent result and verified return"
+   "exclusion": "Before G4 capture the original profile and start-speed facts for this member. Need independent result and verified return. Drive 4 word 30 needs independent minimum rpm and activation evidence"
   },
   "move_relative:group move relative#R1-d2": {
    "drive": 2,
@@ -12582,7 +12582,7 @@
    "firmware": "0x0029",
    "gate": "G2",
    "level": "drive-reported",
-   "exclusion": "Before R1 capture the original profile and start-speed facts for this member. Need independent result and verified return"
+   "exclusion": "Before R1 capture the original profile and start-speed facts for this member. Need independent result and verified return. Drive 4 word 30 needs independent minimum rpm and activation evidence"
   },
   "move_relative:group move relative#B1-d2": {
    "drive": 2,
@@ -12596,7 +12596,7 @@
    "firmware": "0x0029",
    "gate": "G2",
    "level": "drive-reported",
-   "exclusion": "Before B1 capture the original profile and start-speed facts for this member. Need independent result and verified return"
+   "exclusion": "Before B1 capture the original profile and start-speed facts for this member. Need independent result and verified return. Drive 4 word 30 needs independent minimum rpm and activation evidence"
   },
   "release:motor-release#O8": {
    "drive": 4,

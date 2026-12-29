@@ -1646,6 +1646,8 @@ def scenario_record(args, image, commit, baseline):
     bounds = {"case": cid, "exposure": "none: refused before any traffic" if deferred else EXPOSURE[cid],
               "moves": MOVES.get(cid), "jog": JOG, "cell_ms": CELL_MS, "soft_limit": SOFT_LIMIT if cid == "W1" else None,
               "windows_s": list(args.windows) if cid == "W1" else None, "reset_after_s": RESET_AFTER_S}
+    if not deferred and cid != "PR":
+        records.check_position_plan(bounds, baseline, entries, _facts())
     if cid in PULLS:
         bounds["pull"] = {"what": PULLS[cid][0], "hold_s": PULLS[cid][1], "owner_line": owner_line(cid),
                           "owner_present": not deferred}
@@ -1713,6 +1715,8 @@ def main(argv=None):
     baseline = records.load_baseline()
     record = scenario_record(args, image, args.commit, baseline)
     print(json.dumps({"case": args.case, "record": record}, indent=1, default=str), flush=True)
+    if "position_hold" in record["bounds"]:
+        raise probe.BenchError(record["bounds"]["position_hold"])
     folder.create()
     scenario = records.write_scenario(folder, **json.loads(json.dumps(record)))
     run = _Run(scenario, folder)

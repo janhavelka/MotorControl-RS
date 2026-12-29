@@ -393,6 +393,13 @@ class PlanTests(unittest.TestCase):
         return link.scenario_record(self.args(case, **extra), {"path": "i", "sha256": "A" * 64}, "c",
                                     records.load_baseline())
 
+    def test_motion_including_l1_check_move_needs_independent_drive_four_evidence(self):
+        for case in (*link.MOVES, "L1"):
+            self.assertIn("activation", self.record(case, owner_present=True)["bounds"]["position_hold"])
+        for case in ("W1", "W3", "PR", "RV", "L2"):
+            self.assertNotIn("position_hold", self.record(case, owner_present=True)["bounds"])
+        self.assertNotIn("position_hold", self.record("L1")["bounds"])
+
     def test_every_case_has_a_valid_record_and_an_admissible_plan(self):
         baseline = records.load_baseline()
         image = {"path": "image.bin", "sha256": "A" * 64}
@@ -453,8 +460,7 @@ class PlanTests(unittest.TestCase):
 
 
 class GatingTests(unittest.TestCase):
-    """main() for an owner case: without --owner-present every case of the
-    folder is NOT RUN before any traffic; with it the board check comes first."""
+    """Keep attendance, drive 4 evidence and board checks separate."""
 
     def run_main(self, root, *extra):
         firmware = Path(root) / "image.bin"
@@ -476,10 +482,19 @@ class GatingTests(unittest.TestCase):
         self.assertEqual(report["integrity"]["verdict"], "PASS")
         self.assertEqual(code, 2)  # Integrity holds; the session is not a PASS.
 
-    def test_with_the_owner_the_board_check_runs_first(self):
+    def test_with_the_owner_but_no_activation_the_board_check_is_not_reached(self):
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(link.records, "check_board") as board:
+            with self.assertRaisesRegex(link.probe.BenchError, "activation"):
+                self.run_main(root, "--owner-present")
+            board.assert_not_called()
+
+    def test_with_the_owner_the_board_check_runs_first_on_an_unrestricted_word(self):
         def absent(port):
             raise link.probe.BenchError("COM13 not found")
-        with tempfile.TemporaryDirectory() as root, mock.patch.object(link.records, "check_board", absent):
+        synthetic = records.load_baseline()
+        synthetic["drives"]["4"]["reads"]["motion-profile"]["raw"][0] = 29
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(link.records, "check_board", absent), \
+                mock.patch.object(link.records, "load_baseline", return_value=synthetic):
             code, cases, report = self.run_main(root, "--owner-present")
         self.assertIn("not reached: COM13 not found", cases["L1"]["reason"])
         self.assertEqual(cases["F4"]["verdicts"], {"drive-reported": "NOT RUN"})

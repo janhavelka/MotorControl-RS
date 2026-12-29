@@ -1150,6 +1150,11 @@ def folder_plan(args, baseline):
     if name in ('stop-inputs', 'limits', 'switch', 'pt-segments', 'velocity-jog-pv', 'control-tuning',
                 'alarms-failures') or name in bench_starts.FAMILIES:
         drives = list(records.FIXTURE['input_drives'])
+    if name in ('stop-inputs', 'limits', 'switch', 'pt-segments', 'outputs', 'control-tuning') or name in bench_starts.FAMILIES:
+        records.check_position_plan(bounds, baseline, write_list, facts)
+    if name == 'alarms-failures' and any(bench_alarms.CASES[c]['kind'] in
+            ('regression', 'alarm', 'hw14', 'hw14-input-stop', 'q05', 'hw01', 'q04') for c in args.cases):
+        records.check_position_plan(bounds, baseline, write_list, facts)
     record = {'drives': [{'address': a, 'required_enabled': True} for a in drives],
             'terminals': (['x0', 'x1', 'x2', 'x3'] if name == 'input-map' else ['y0'] if name in ('y0-map', 'outputs') else
                           ['x3', 'y0'] if name == 'stop-inputs' else
@@ -2579,17 +2584,24 @@ def _outputs_restore(console, live, run, plan, timeout):
     run.deviations_stop = stop.get('outcome')
     if not probe.stop_observed(stop):
         raise probe.BenchError('unconfirmed output cleanup stop; no restoration writes')
-    records.enabled_idle(live, owner, enable_if_released=True)
-    if 'profile' in live.snapshots and not live.snapshots.get('profile_replaced'):
+    if live.snapshots.get('profile_unconfirmed'):
+        raise probe.BenchError('output profile unconfirmed; keep selection and original')
+    binding = None
+    pin = live.snapshots.get('profile')
+    if pin is not None:
         checked(console, 'read-config', address=owner, timeout_s=timeout)
         checked(console, 'read-state', address=owner, timeout_s=timeout)
-        live.snapshots['profile_restored'] = bench_out._profile(live, 'restore')
-    if live.snapshots.get('profile_replaced'):
-        # The replacement session's original is not the baseline; release it so
-        # the planner reads the current words fresh and stages the baseline.
-        console.command('motion-profile', host_args=('forget',), timeout_s=timeout)
+        bench_out.profile_refresh(live)
+        binding = (owner, pin['binding_generation'], pin['serial_generation'])
+    records.enabled_idle(live, owner, enable_if_released=pin is None)
+    if pin is not None:
+        fresh = live.snapshots['profile_refresh']
+        if fresh['current'] != pin['original']:
+            live.snapshots['profile_restored'] = bench_out._profile(live, 'restore')
+    # Only the original snapshot can issue the profile inverse, even after an early abort.
+    plan = dict(plan, steps=[dict(s, verify_only=True) if records.stage_step(s) else s for s in plan['steps']])
     snapshots = {'home': live.snapshots['home']} if 'home' in live.snapshots else {}
-    results = records.restore(console, plan, timeout_s=timeout, snapshots=snapshots) if plan['steps'] else []
+    results = records.restore(console, plan, timeout_s=timeout, snapshots=snapshots, binding=binding) if plan['steps'] else []
     for result in results:
         if result['key'] == 'profile.start-speed-relation':
             continue
@@ -2940,6 +2952,11 @@ def _stop_restore(console, live, run, plan, timeout, owner=None, *, velocity_lay
                 raise probe.BenchError('drive %d input not confirmed inactive before restoration' % address)
             if binding:
                 records.read_binding(state, address, (address, *binding[1:]))
+            if tuning_motion and 'return_position' in live.snapshots:
+                if state['operation_id'] <= live.snapshots['cleanup_stops'][address]['operation_id']:
+                    raise probe.BenchError('stale standstill after tuning stop')
+                if address == owner and bench_stop.position(_state_summary(state)) != live.snapshots['return_position']:
+                    raise probe.BenchError('position changed after tuning return')
             continue
         if pins:
             probe.observe_stopped(console, address=address, timeout_s=timeout, stable=True)
@@ -4108,6 +4125,8 @@ def run_folder(args, *, port_opener=None, check_board=None):
         if refusal.get('key') in ('position_relation', 'mode_1'):
             raise probe.BenchError('drive %d refused before opening the port: %s' %
                                    (refusal['drive'], refusal['reason']))
+    if 'position_hold' in plan['bounds']:
+        raise probe.BenchError(plan['bounds']['position_hold'])
     if args.scenario == 'velocity-jog-pv' and 'V1' in args.cases and not plan['restoration_plan']['admissible']:
         raise probe.BenchError('V1 refused before opening the port: ' +
                                '; '.join(item['reason'] for item in plan['restoration_plan']['refused']))

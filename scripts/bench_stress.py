@@ -900,6 +900,9 @@ class Run:
 
     def prepare(self):
         config, before, view = self.checked_profile()
+        # This standalone tool has no input for the independent activation witness.
+        if records.needs_activation(self.address, view["original"][0]):
+            raise Anomaly("PROFILE_READINESS", "drive 4 word 30 needs independent minimum and activation evidence")
         if view.get("start_speed_relation_required") is not False and not view.get("start_speed_relation_valid"):
             raise Anomaly("PROFILE_READINESS", "independent start-speed evidence required")
         order = config["config"]["raw"]["word_order"]
@@ -1293,7 +1296,7 @@ class Run:
         for address in [a for a in self.addresses if a != selected] + [selected]:
             self.select(address)
             config, _, view = self.checked_profile()
-            required = view.get("start_speed_relation_required")
+            required = records.needs_activation(address, view["original"][0]) or view.get("start_speed_relation_required")
             self.reset_profiles[address] = dict(pin=self.profile_pin, source_id=self.profile_source,
                                                 configuration_id=config["operation_id"], required=required)
             if required is not False:
