@@ -3950,7 +3950,8 @@ def _starts_plan(args, baseline, facts):
     cases = list(args.cases)
     if args.group_relations:
         state = bench_starts.STATES[bench_starts.CASES[cases[0]]['state']]
-        bench_group.plan_relations(args, baseline, facts, bench_starts.expected_io(state, 1)[1:5])
+        member = 1 if args.scenario == 'input-start-shared' else bench_starts.OWNER
+        bench_group.plan_relations(args, baseline, facts, bench_starts.expected_io(state, member)[1:5])
     write_list = bench_starts.write_list(cases)
     planned = [e for e in write_list if not (args.leave_profile and e['key'].startswith('profile.'))]
     snapshots = {'velocity': {}} if any(bench_starts.CASES[c]['kind'] == 'fixed-length' for c in cases) else None

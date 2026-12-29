@@ -482,10 +482,12 @@ def session(folder: records.RunFolder, label: str, live: Live, work, *, after_sn
             raise
         record["workload_verified"] = True
 
-    return run_recorded(port=live.args.port, scenario="link-loss", inputs={"case": live.args.case, "session": label},
+    summary = run_recorded(port=live.args.port, scenario="link-loss", inputs={"case": live.args.case, "session": label},
                         run=run, address=OWNER, timeout_s=live.timeout, firmware=live.args.firmware, refresh=False,
                         debug=debug, paths=paths, after_snapshot=after_snapshot, inherit=inherit,
-                        max_records=200000, max_bytes=64 * 1024 * 1024)
+                        max_records=200000, max_bytes=64 * 1024 * 1024, **getattr(live, "transport", {}))
+    live.port_closed = summary["port_closed"]
+    return summary
 
 
 def prepared_stop(live):
@@ -974,16 +976,23 @@ def case_r0(folder, live):
 def case_rv(folder, live):
     d = live.detail
 
+    def emergency_stop(live):
+        # An unconfirmed automatic stop or cleanup write cannot be replayed.
+        if "run" not in d and not live.run.hold_selection:
+            prepared_stop(live)
+
     def work(console):
         baseline_before(live, console)
         records.use_drive(console, OWNER, timeout_s=live.timeout)
+        if velocity.velocity_snapshot(live, pin=True) != list(JOG):
+            raise probe.BenchError("RV velocity words differ from baseline")
         velocity.qualify_velocity(live, negative=False)
         stops.pre_start(live)
         handle = console.begin("velocity", velocity_args=("60", "rpm", "native", "1000", "configured", "normal"),
                                address=OWNER, timeout_s=max(live.timeout, 10))
         if not handle.accepted:
             raise probe.BenchError("velocity refused: %s" % console.wait(handle).get("result"))
-        time.sleep(0.4)
+        console.sleep(0.4)
         frames = live.stats()
         wiring = console.command("wiring", timeout_s=live.timeout)
         reply = console.command("recover", timeout_s=live.timeout)
@@ -993,10 +1002,12 @@ def case_rv(folder, live):
         d["run"] = {k: t.get(k) for k in ("ok", "outcome", "execution", "completion", "needs_stop", "stop_execution",
                                           "stop_completion", "stop_outcome")}
         d["after"] = state(live)
-        _stop_restore(console, live, live.run, live.plan, live.timeout, owner=OWNER)
+        if t.get("ok") is not True or t.get("stop_completion") != "observed":
+            raise probe.BenchError("RV velocity or stop unconfirmed")
+        _stop_restore(console, live, live.run, live.plan, live.timeout, owner=OWNER, velocity_layout=True)
         _finish(console, live.run, live.timeout)
 
-    session(folder, "session", live, work)
+    session(folder, "session", live, work, stop=emergency_stop)
     rec, run = d.get("recover") or {}, d.get("run") or {}
     # The run's own 50 ms polls continue around the call, so the runner frame
     # count is no witness here; a recovery would bump the binding generation.
@@ -1556,7 +1567,7 @@ def write_list(cid):
     out = []
     if cid in MOVES or cid == "L1":  # L1: step 5's +200 check move.
         out += entries((OWNER,), PROFILE_KEYS)
-    if cid in ("L1", "L2"):  # The LINK_RPM run rewrites 0x001D/3.
+    if cid in ("RV", "L1", "L2"):  # The 60 rpm run rewrites 0x001D/3.
         out += entries((OWNER,), JOG_KEYS)
     if cid in ("G1", "G2"):
         out += [{"drive": OWNER, "key": "io." + t, "index": None, "candidate": STOP_INPUT} for t in records.TERMINALS]
@@ -1609,7 +1620,7 @@ def scenario_record(args, image, commit, baseline):
     entries = write_list(cid)
     # L1/L2: the first velocity read of the run is the JOG snapshot (written back by restore_jog first).
     plan = records.restoration_plan(baseline, entries, args.image_level, _facts(),
-                                    context={"snapshots": {"velocity": True}} if cid in ("L1", "L2") else None)
+                                    context={"snapshots": {"velocity": True}} if cid in ("RV", "L1", "L2") else None)
     subdivision = (records.baseline_field(baseline, OWNER, "drive.subdivision") or {}).get("value")
     linked = LINKED.get(cid, {})
     levels = list(dict.fromkeys(level for c in (case, *linked.values()) for level in c["levels"]))
@@ -1706,8 +1717,9 @@ def arguments(argv=None):
     return args
 
 
-def main(argv=None):
-    args = arguments(argv)
+def run_folder(args, *, check_board=None, **transport):
+    if transport and args.case != "RV":
+        raise ValueError("only RV supports a simulated link session")
     folder = records.RunFolder.from_path(args.run_dir)
     if folder.prompt != "18":
         raise SystemExit("link-loss run folders are wired bench 18 (YYYY-MM-DD_wb18_slug)")
@@ -1721,6 +1733,8 @@ def main(argv=None):
     scenario = records.write_scenario(folder, **json.loads(json.dumps(record)))
     run = _Run(scenario, folder)
     live = Live(run, baseline, args)
+    live.transport = transport
+    live.port_closed = False
     live.plan = scenario["restoration_plan"]
     error = None
     try:
@@ -1729,7 +1743,7 @@ def main(argv=None):
                 for level in entry["required_levels"]:
                     run.verdict(entry["id"], level, "NOT RUN", OWNER_ABSENT)
         else:
-            records.check_board(args.port)
+            (check_board or records.check_board)(args.port)
             runners = {"R0": case_r0, "RV": case_rv, "H1": case_h1, "H2": case_h2, "W3": case_w3, "PR": case_pr,
                        "W1": lambda f, lv: case_w1(f, lv, args.windows),
                        **{c: (lambda f, lv, c=c: reset_move_case(f, lv, c, inputs=c != "W2", flash=c == "G2"))
@@ -1775,11 +1789,15 @@ def main(argv=None):
                 run.field(entry, baseline=value, ending=value, restored=True, reason="not written")
     records.write_result(folder, commit=args.commit, image=image, cases=cases,
                          restoration={"outputs_off": run.outputs_off, "fields": list(run.fields.values()),
-                                      "drives": run.drives, "port_closed": True},
+                                      "drives": run.drives, "port_closed": live.port_closed if args.case == "RV" else True},
                          deviations=run.deviations)
     report = records.check_run(folder.path)
     print(json.dumps(report, indent=1))
     return records.check_exit(report)
+
+
+def main(argv=None):
+    return run_folder(arguments(argv))
 
 
 if __name__ == "__main__":

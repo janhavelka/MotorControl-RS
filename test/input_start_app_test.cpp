@@ -200,9 +200,12 @@ void edge(uint8_t output) {
             d.serialOrigin = position(d);
             d.serialStart = hardware.time;
         }
-        if (bench.simulatedAux && d.present && function == 5 && d.serialStart) {
+        const bool towardLimit = (function == 2 && d.pending > d.serialOrigin)
+            || (function == 3 && d.pending < d.serialOrigin);
+        if (bench.simulatedAux && d.present && (function == 5 || towardLimit) && d.serialStart) {
             progressSerialMove(d);
             d.serialStart = 0;
+            if (towardLimit) d.regs[7] &= ~1u; // Stopped short, no arrival.
             d.regs[0x000C] = 0;
         }
         if (d.present && function == 12) startPt(d);
@@ -259,6 +262,19 @@ uint16_t readWord(Drive& d, uint16_t reg) {
         return 4;
     }
     if (reg == 0x0007 && (d.runningReads || d.runForever)) {
+        if (d.runForever && bench.simulatedAux && d.regs[0x0018] == 1 && (d.regs[7] & 2)) {
+            const auto rpm = static_cast<int16_t>(d.regs[0x001D]);
+            const auto bound = pair(d, rpm > 0 ? 0x0037 : 0x0039);
+            const auto next = d.velocityOrigin + static_cast<int64_t>(hardware.time - d.velocityStart) * rpm / 60000;
+            if (rpm > 0 ? next < bound : next > bound) {
+                setPosition(d, static_cast<int32_t>(next));
+                return 6; // HOMED and RUNNING
+            }
+            setPosition(d, bound);
+            d.runForever = false;
+            d.regs[0x000C] = 0;
+            return d.regs[7] = 2 | (rpm > 0 ? 32 : 64);
+        }
         if (d.runForever) return 4;
         if (!--d.runningReads) {
             setPosition(d, d.pending);
@@ -273,11 +289,21 @@ void writeWord(Drive& d, uint16_t reg, uint16_t value) {
     if (reg >= 0x140) return;
     d.regs[reg] = value;
 #if MOTORCONTROLRS_LOAD_FIXTURE
+    // Method 35 uses the current point. Only the two fixture choices
+    // exercised here have a simulated final coordinate.
+    if (reg == 0x0027 && value == 16 && d.regs[0x0031] == 35 &&
+        (d.regs[0x0030] == 6 || d.regs[0x0030] == 7)) {
+        d.regs[7] = 3;
+        setPosition(d, d.regs[0x0030] == 6 ? pair(d, 0x0035) : 0);
+    }
     if (reg == 0x0027 && value == 2) {
+        d.velocityOrigin = position(d);
+        d.velocityStart = hardware.time;
         d.runForever = true;
         d.regs[0x000C] = d.regs[0x001D];
     }
     if (reg == 0x0027 && (value & 1)) {
+        d.regs[7] |= 1;
         d.serialOrigin = position(d);
         d.pending = pair(d, 0x0024) + ((value & 4) ? 0 : d.serialOrigin);
         d.serialStart = hardware.time;
@@ -290,12 +316,35 @@ void writeWord(Drive& d, uint16_t reg, uint16_t value) {
 #endif
     if (reg == 0x0027 && (value & 0x0300)) { d.runningReads = 0; d.runForever = false; d.velocityRun = false; d.regs[0x000C] = 0; } // Stop.
 }
+// The two first-contact fixtures have one responder and no write path.
+enum class ReadFixture { NONE, LC57BK, TL57 };
+ReadFixture readFixture = ReadFixture::NONE;
+uint16_t fixtureWord(uint16_t reg) {
+    if (readFixture == ReadFixture::LC57BK) {
+        switch (reg) {
+            case 0x0010: return 1000;
+            case 0x0013: return 2500;
+            case 0x0016: return 500;
+            case 0x2401: return 4;
+            case 0x2413: return 100;
+            case 0x2414: return 50;
+            default: return 0;
+        }
+    }
+    switch (reg) {
+        case 1: return 0x1234;
+        case 2: return 0x0102;
+        case 0x10: return 1600;
+        default: return 0;
+    }
+}
 void serveBus() {
     if (hardware.writes == servedWrites) return;
     servedWrites = hardware.writes;
     const auto frame = hardware.tx;
     frames.push_back(frame);
     if (frame.size() < 8) return;
+    if (readFixture != ReadFixture::NONE && (frame[0] != 2 || frame[1] != 3)) std::abort();
     const auto found = drives.find(frame[0]);
     if (found == drives.end() || !found->second.present) return;
     auto& d = found->second;
@@ -305,7 +354,8 @@ void serveBus() {
         const uint16_t count = first == 0x0020 && word(frame, 4) == 6 ? d.positionReplyWords : word(frame, 4);
         reply = {frame[0], 3, static_cast<uint8_t>(count * 2)};
         for (uint16_t i = 0; i < count; ++i) {
-            const uint16_t value = readWord(d, static_cast<uint16_t>(first + i));
+            const uint16_t value = readFixture == ReadFixture::NONE
+                ? readWord(d, static_cast<uint16_t>(first + i)) : fixtureWord(first + i);
             reply.push_back(static_cast<uint8_t>(value >> 8)); reply.push_back(static_cast<uint8_t>(value));
         }
         reply = crc(reply);
@@ -315,8 +365,13 @@ void serveBus() {
         for (uint16_t i = 0; i < count; ++i) writeWord(d, static_cast<uint16_t>(first + i), word(frame, 7 + 2 * i));
         reply = crc(std::vector<uint8_t>(frame.begin(), frame.begin() + 6));
     } else return;
-    scheduleReply(std::max(hardware.writeStarted + frame.size() * 87 + 1000, hardware.time + 1000) +
-        (replyDelay ? replyDelay(frame) : 0), reply);
+    if (readFixture != ReadFixture::NONE) {
+        scheduleReply(std::max(hardware.time, hardware.writeStarted + frame.size() * uint64_t(hardware.txCharacterUs))
+                      + 4000, reply, hardware.txCharacterUs);
+    } else {
+        scheduleReply(std::max(hardware.writeStarted + frame.size() * 87 + 1000, hardware.time + 1000) +
+            (replyDelay ? replyDelay(frame) : 0), reply);
+    }
 }
 void step(uint32_t us = 20) {
     advanceHardware(hardware.time + us);
@@ -325,7 +380,10 @@ void step(uint32_t us = 20) {
     if (bench.simulatedAux) {
         auto& d = drives.at(4);
         const auto function = d.regs[0x004C];
-        const bool running = d.runningReads || d.serialStart || d.runForever || d.velocityRun;
+        // The fake bus sees a serial start when the first TX byte is queued.
+        // Allow 5 ms for the frame and simulated output response before Y0.
+        const bool running = d.runningReads || (d.serialStart && hardware.time - d.serialStart >= 5000)
+            || d.runForever || d.velocityRun;
         const bool asserted = (function == 2 && running) || (function == 9 && (d.regs[0x004F] & 1));
         if (function == 0 || function == 2 || function == 9) {
             d.regs[9] = static_cast<uint16_t>((d.regs[9] & ~1u) | (asserted ? 1u : 0u));
@@ -2734,19 +2792,30 @@ void testPtArmTravelBound() {
 }
 // The G0 transport test drives both normal console implementations through
 // the same memory-only UART, bench and register model as the tests above.
-int simulatedConsole() {
-    fresh({1, 2, 4}, ENABLE_WAIT_DEFAULT_MS, OUTPUT_TERMINAL, 0, true);
-    bench.simulatedAux = true;
+int simulatedConsole(ReadFixture fixture = ReadFixture::NONE) {
+    readFixture = fixture;
+    if (fixture == ReadFixture::NONE) {
+        fresh({1, 2, 4}, ENABLE_WAIT_DEFAULT_MS, OUTPUT_TERMINAL, 0, true);
+        bench.simulatedAux = true;
+    } else {
+        fresh({2});
+        Probe::HostRequest setting; setting.tuple.baud = 38400;
+        Probe::HostSnapshot state;
+        assert(host(app).hostSerial(app, &setting, state) == Probe::Action::OK);
+        hardware.txCharacterUs = 261;
+    }
     for (unsigned i = 0; i < BenchIo::OUTPUTS; ++i) {
         bench.outputs[i].gpio = static_cast<int>(i);
         bench.outputs[i].offReason = BenchIo::OffReason::BOOT;
     }
     for (auto& entry : drives) {
+        if (fixture != ReadFixture::NONE) break;
         std::string words;
         if (!std::getline(std::cin, words)) return 2;
         std::istringstream input(words);
         for (auto& reg : entry.second.regs)
             if (!(input >> reg)) return 2;
+        entry.second.afterInversion = true;
     }
     std::string line;
     while (std::getline(std::cin, line)) {
@@ -2766,6 +2835,8 @@ int simulatedConsole() {
     return 0;
 }
 int main(int argc, char** argv) {
+    if (argc == 2 && std::string(argv[1]) == "--synthetic-lc57") return simulatedConsole(ReadFixture::LC57BK);
+    if (argc == 2 && std::string(argv[1]) == "--synthetic-tl57") return simulatedConsole(ReadFixture::TL57);
     if (argc == 2 && std::string(argv[1]) == "--synthetic-console") return simulatedConsole();
     testGroupArmRevokedDuringStaging();
     testMemberDriverContradiction();

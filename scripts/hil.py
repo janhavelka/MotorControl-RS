@@ -91,14 +91,31 @@ WIRED_REGISTRIES = (
     ("19", "bench_multi", "CASES"), ("20", "bench_soak_wired", "CASES"),
 )
 
-# These are source procedure dispositions. An integration gap is tracked separately
-# from a refusal that would remain after a campaign adapter was implemented.
+# Key refusals by procedure, since wired names and qualification items overlap.
+PROFILE_REFUSALS = {
+    "LC57BK/12A/Q3": "No owned finite slot, bounded move and independent stop on this read-only fixture.",
+    "LC57BK/12A/Q4": "Requires RC hardware and independent shaft measurement.",
+    "LC57BK/12A/Q5": "No measured shaft scale, finite displacement bound or setting activation evidence.",
+    "LC57BK/12A/Q7": "No qualified relative basis, finite rearm or switch fixture.",
+    "LC57BK/12A/Q8": "Negative native encoding remains unresolved. Test host rejection only.",
+    "LC57BK/12A/Q9": "No bounded position move, qualified pause or independent stop observation.",
+    "LC57BK/12A/Q10": "No torque and command interlocks for enable-affecting reset.",
+    "LC57BK/12A/Q11": "Requires real switches or qualified index and a bounded method plan.",
+    "LC57BK/12A/Q12": "No controlled restart. PA_049 and hole 0x0031 remain excluded.",
+    "LC57BK/12B/3": "No authorized slot, command, stop and restoration fixture for finite moves.",
+    "LC57BK/12B/4": "Requires separate loop hardware, encoder and independent shaft measurement.",
+    "LC57BK/12B/5": "No switch, brake, controlled restart or bounded fault fixture.",
+    "LC57BK/12B/6": "Failure follow-up needs a new verified candidate and separate admission. No automatic replay.",
+    "TL57/12/5": "No switch, load, restart, instrumented timing or separately authorized stress fixture.",
+    "TL57/12/6": "Failure follow-up needs a new verified candidate and separate admission. No automatic replay.",
+}
+
 REFUSALS = {
-    ("11", "L1"): "Drive 4 word 30 needs independent minimum rpm and activation evidence.",
+    ("09", "R"): "No verified selected-to-group inverse. Do not reselect after a pending write.",
+    ("11", "L4"): "bench_limits.prior_l1 admits drive 4 mode 1 only for S4 after three verified L1 trials.",
     ("11", "L5b"): "Function-7 input/start conflict.",
     ("11", "S5"): "Active soft-limit incompatibility.",
     ("11", "L9"): "Plan-only by stage 05.",
-    ("11", "S4/mode-1"): "Require three qualifying mode 0 L1 trials from a separate reviewed run.",
     ("12", "H10"): "No proved function-11 trigger, dead-man and independent stop route.",
     ("13+21", "P2"): "Historical only. Absolute PT refuses. Keep P2r as the refusal trial.",
     ("13+21", "P9"): "Plan-only pending same-drive return and renewed group admission.",
@@ -107,6 +124,17 @@ REFUSALS = {
     ("13+21", "W0a"): "Historical experimental image only.",
     ("14", "PV5"): "Input assignment conflict. Preserve the refusal.",
     ("15", "T12"): "First FAIL remains. No retry to infer activation or setting effect.",
+    ("15", "T13"): "Stage 08 bars repeating the earlier collision write. Preserve raw 0/0.",
+    ("17", "S3"): "Requires the post-change endpoint and saved settings. D1 alone cannot prove persistence.",
+    ("18", "R0"): "The withdrawn commissioning image and drive 4 return require new evidence.",
+    ("18", "PR"): "Historical baseline repair cannot replace the original member snapshots.",
+    ("18", "H1"): "Drive 4 return needs independent evidence. A deliberate host stall cannot pass qualification.",
+    ("18", "H2"): "No independent stop owner survives a killed harness on this fixture.",
+    ("18", "W3"): "Controller reset needs separate admission after the three-drive interlock.",
+    **{("18", k): "Moving reset or flash would lose the binding and independent stop. See stage 10."
+       for k in ("W1", "W2", "G1", "G2")},
+    **{("18", k): "Hands-on cable pull deferred. No controlled link break on this fixture."
+       for k in ("L1", "L2", "L3", "L4", "U1")},
     ("19", "broadcast"): "Broadcast remains NO-GO. Responder and per-drive stop are unproved.",
 }
 
@@ -128,14 +156,14 @@ def case_inventory(profiles):
         elif reason:
             state = "source refusal"
         else:
-            state, reason = "integration gap", "No verified campaign adapter and grader for this case."
+            raise ValueError(f"{key}: missing mandatory route or reviewed refusal")
         rows[key] = dict(profile=profile, case=case, source=source, runner=owner, state=state,
                          reason=reason, **fields)
 
     for wired, script, registry in WIRED_REGISTRIES:
         filename = f"{script}.py"
         cases = registries(filename, registry)[registry]
-        extra = {"04": ("H01", "H02", "H06", "H09"), "11": ("L5b", "S5", "L9", "S4/mode-1"),
+        extra = {"04": ("H01", "H02", "H06", "H09"), "11": ("L5b", "S5", "L9"),
                  "12": ("H10",), "13+21": ("P4", "P6", "P7"), "15": ("start-speed",),
                  "19": ("broadcast",)}.get(wired, ())
         for case in dict.fromkeys((*cases, *extra)):
@@ -157,6 +185,8 @@ def case_inventory(profiles):
             if case == "start-speed":
                 script, filename = "bench_records", "bench_records.py"
             add(f"ESS/wb{wired}/{case}", "ESS", case, f"scripts/{filename}", script, reason)
+    for case in ("M01", "M05", "F01", "F02", "F04"):
+        add(f"ESS/wb05/{case}", "ESS", case, "scripts/bench_scenarios.py", "bench_scenarios")
     for key, route in rehearsal.VARIANTS.items():
         parent = key.rsplit("/", 1)[0]
         add(key, route.profile, route.case, rows[parent]["source"], rows[parent]["runner"], variant_of=parent)
@@ -176,8 +206,8 @@ def case_inventory(profiles):
     for profile in ("LC57BK", "TL57"):
         for branch, spec in profiles[profile].items():
             for case in spec["cases"]:
-                reason = "Negative native encoding remains unresolved. Test host rejection only." if case == "Q8" else None
-                add(f"{profile}/{branch}/{case}", profile, case, spec["source"], "bench_probe", reason)
+                key = f"{profile}/{branch}/{case}"
+                add(key, profile, case, spec["source"], "bench_probe", PROFILE_REFUSALS.get(key))
     if missing := rehearsal.ROUTES.keys() - rows.keys():
         raise ValueError(f"routes missing from the case inventory: {sorted(missing)}")
     return rows
@@ -282,7 +312,8 @@ def main(argv=None):
     try:
         inventory = plan()
         if args.prepare:
-            rehearsal.write_new(args.out, rehearsal.prepare(rehearsal.read_json(args.prepare), inventory))
+            rehearsal.write_new(rehearsal.synthetic_output(args.out),
+                                rehearsal.prepare(rehearsal.read_json(args.prepare), inventory))
             return 0
         if args.rehearse:
             return rehearsal.execute(rehearsal.read_json(args.rehearse), args.out, inventory)

@@ -48,7 +48,8 @@ MAX_INPUT = 98304
 MAX_TRAFFIC_INPUT = 1048576  # Independent finite diagnostic budget per command/drain.
 TYPED_READS = {"read-identity": "identity", "read-config": "config", "read-state": "state",
                "velocity-read": "velocity_parameters", "home-read": "homing_parameters"}
-READ_COMMANDS = ("probe", lc57.COMMAND, tl57.COMMAND, "capture-read", "experiment-read", "read-exception", *TYPED_READS)
+FAMILY_READS = {"lc57-read": (lc57, lc57.READ_PLANS), "tl57-read": (tl57, tl57.READ_WINDOWS)}
+READ_COMMANDS = ("probe", lc57.COMMAND, tl57.COMMAND, *FAMILY_READS, "capture-read", "experiment-read", "read-exception", *TYPED_READS)
 COMMANDS = frozenset({"version", "config", *READ_COMMANDS, "status", "health", "memory", "stats", "load",
                       "drv", "result", "release", "cancel", "recover", "caps", "host", "useaddr", "wiring", "bench", "communication", "persistence", "motion-profile", "motion-profile-stage", "target-pair", "motion-profile-start-speed", "motion-profile-start-speed-relation", "home-auxiliary", "debug",
                       "home-restore", "velocity-restore", "velocity-jog", "velocity-limits", "position-limits", "tuning-candidates", "driver-experiment",
@@ -1298,6 +1299,7 @@ FAULT_TEXT = re.compile(
 
 
 TERMINAL_TYPES = {"probe": "probe", lc57.COMMAND: "lc57_probe", tl57.COMMAND: "tl57_probe", "capture-read": "capture_read",
+                  "lc57-read": "lc57_read", "tl57-read": "tl57_read",
                   "experiment-read": "experiment_read", "read-exception": "exception_read", "recover": "recovery", **dict.fromkeys(TYPED_READS, "read"),
                   **dict.fromkeys(ACTION_COMMANDS, "action"), **dict.fromkeys(MOVE_COMMANDS, "move"),
                   "position-interrupt": "move", "velocity": "velocity", "driver": "driver", "io": "io", "segment": "segment",
@@ -4954,6 +4956,14 @@ class Console:
         may derive them from the checked kind. Pending inspections have no terminal
         payload, but must satisfy the same kind and original-command correlation.
         """
+        if original is not None and original.command in FAMILY_READS:
+            family, _ = FAMILY_READS[original.command]
+            if (item.get("address") != original.address or item.get("read_kind") != original.host_args[0]
+                    or any(key in item for key in ("position_kind", "action_word", "action_kind", "home_kind",
+                                                   "velocity_kind", "jog_rpm", "settings_kind", "path_kind"))):
+                raise BenchError("profile read differs from its accepted request")
+            family.check_read(item, pending)
+            return
         if item.get("profile") == tl57.PROFILE:
             if "jog_rpm" in item:
                 if original is not None or any(k in item for k in ("position_kind", "action_word", "read_kind", "path_kind",
@@ -5172,7 +5182,9 @@ class Console:
         request_id = item.get("id")
         handle = self.pending.get(request_id) if type(request_id) is int else None
         allowed = {"ess_rs"}
-        if handle and handle.command == tl57.COMMAND:
+        if handle and handle.command in FAMILY_READS:
+            allowed = {FAMILY_READS[handle.command][0].PROFILE}
+        elif handle and handle.command == tl57.COMMAND:
             allowed = {tl57.PROFILE}
         elif handle and handle.command == lc57.COMMAND:
             allowed = {lc57.PROFILE}
@@ -5182,6 +5194,8 @@ class Console:
             original = self.operations.get(handle.operation_id)
             if original is None:
                 allowed.update((lc57.PROFILE, tl57.PROFILE))  # A previous session or ordinary application may own this record.
+            elif original.command in FAMILY_READS:
+                allowed = {FAMILY_READS[original.command][0].PROFILE}
             elif original.command == tl57.COMMAND:
                 allowed = {tl57.PROFILE}
             elif original.command == lc57.COMMAND:
@@ -5466,6 +5480,10 @@ class Console:
         elif command == "stats" and host_args is not None:
             if host_args != ("reset",):
                 raise ValueError("stats accepts only reset")
+        elif command in FAMILY_READS:
+            if (address is None or not isinstance(host_args, tuple) or len(host_args) != 1
+                    or not isinstance(host_args[0], str) or host_args[0] not in FAMILY_READS[command][1]):
+                raise ValueError("profile read requires an address and one reviewed read kind")
         elif command == "read-exception":
             if not isinstance(host_args, tuple) or len(host_args) != 1 or host_args[0] not in ("3", "5", "6"):
                 raise ValueError("read-exception requires one documented code 3, 5 or 6")
@@ -5590,6 +5608,9 @@ class Console:
             if driver_args is not None:
                 suffix = " " + " ".join(driver_args) + suffix
             wire_command = "read " + TYPED_READS[command] if command in TYPED_READS else command
+            if command in FAMILY_READS:
+                wire_command = command.replace("-", " ")
+                suffix = f" {host_args[0]} {address}"
             if command == "velocity-read": wire_command = "velocity read"
             if command == "home-read": wire_command = "home read"
             if command == "read-exception": wire_command = "read exception"

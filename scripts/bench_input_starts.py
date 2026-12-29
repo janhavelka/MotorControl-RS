@@ -26,6 +26,7 @@ import bench_clock as time
 
 import bench_group
 import bench_motion as motion
+import bench_position as position_evidence
 import bench_probe as probe
 from bench_pt_stop import stop_confirmed
 import bench_records as records
@@ -801,8 +802,18 @@ def reference_reads(console, address, timeout):
 def selected_reference(live, address=OWNER):
     """reference_reads, then the FINITE_MOVE record with triggers inhibited
     (installed last: a later record for the terminal replaces it)."""
+    profile = None
     if vars(live).get("start_guard"):
         profile = live.start_guard.reference()
+    elif getattr(vars(live).get("args"), "group_relations", None) and not live.group:
+        proof = live.snapshots.setdefault("position_relation", dict(
+            evidence=bench_group.evidence(live, address), checks=[]))
+        pin = live.detail["profiles"][address]
+        records.use_drive(live.console, address, timeout_s=live.timeout)
+        profile = position_evidence.qualify(live, address, proof, expected_binding={"serial_generation": pin["serial"]})
+        if profile["original"] != pin["words"]:
+            raise probe.BenchError("selected start profile source changed")
+    if profile is not None:
         driver = live.checked("driver", driver_args=("read",), address=address)["observation"]
         if driver["raw"][6] != STATES[live.current]["mode"][address]:
             raise probe.BenchError("selected position mode changed")
@@ -1847,13 +1858,25 @@ def interrupt_stage(plan):
 def pin_interrupt_profile(live, plan):
     stage = interrupt_stage(plan)
     guard = vars(live).get("start_guard")
-    profile = guard.reference() if guard else motion.profile_snapshot(live.console, "read", timeout_s=live.timeout)
+    proof = None
+    if guard:
+        profile = guard.reference()
+    elif getattr(vars(live).get("args"), "group_relations", None):
+        # A successful stage inverse revokes the previous receipt.
+        if live.snapshots.get("interrupt", {}).get("pending"):
+            raise probe.BenchError("interrupt restore still pending")
+        proof = dict(evidence=bench_group.evidence(live, OWNER), checks=[])
+        profile = position_evidence.qualify(live, OWNER, proof)
+    else:
+        profile = motion.profile_snapshot(live.console, "read", timeout_s=live.timeout)
     start_word = live.detail["profiles"][OWNER]["words"][0] if guard else 30
     words = [start_word, *map(int, stage["write"]["kwargs"]["host_args"][:5])]
     if (profile["address"] != OWNER or profile["original"] != words or profile["current"] != words
             or profile.get("restore_unsettled") or profile.get("write_execution_unknown")):
         raise probe.BenchError("interrupt profile differs from the original baseline")
     pin = {"words": words, "address": OWNER, "closure_earliest_us": profile["closure_earliest_us"]}
+    if proof:
+        pin["position_relation"] = proof
     live.snapshots["interrupt"] = pin
     return pin
 

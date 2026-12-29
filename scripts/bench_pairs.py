@@ -34,7 +34,7 @@ import argparse
 import json
 from pathlib import Path
 import sys
-import time
+import bench_clock as time
 
 import bench_probe as probe
 import bench_records as records
@@ -338,6 +338,12 @@ def scenario_record(args, case_id, image, commit):
         "jog.window": "velocity restore SNAPSHOT (06; velocity read of this run before the first write)",
         "io.y0": "io set y0 0 with ASSIGN facts indicator either"},
         "order": "restore each drive's words before selecting another drive, resetting or flashing"}
+    if case_id == "R10":
+        plan = dict(admissible=True, refused=[], order=plan["order"], routes={
+            "drive.positive-limit": "driver set positive-limit original, read back",
+            "drive.negative-limit": "driver set negative-limit original, read back",
+            "homing.window": "home restore original source ID, read six words",
+            "homing.auxiliary": "restore original choice, read back"})
     return dict(image=image, commit=commit, port=args.port,
                 drives=[{"address": a, "required_enabled": True} for a in drives],
                 terminals=["y0"] if case_id == "E2" else [],
@@ -1010,18 +1016,24 @@ def run_e2r(live, result, baseline, snapshot_id, address=OWNER):
 def run_r10(live, result, baseline, address=OWNER):
     """Production regression of the promoted forms on the production image."""
     facts = {str(address): {"configure": {}}}
-    live.rebind(address)
+    live.select(address)
     live.no_pt_trigger()
     live.fresh(address)
     out = {}
     _, before = live.driver(address)
     out["limits_before"] = before
+    for name in ("positive", "negative"):
+        if before[name] != records.baseline_field(baseline, address, "drive.%s-limit" % name)["value"]:
+            raise probe.BenchError("R10 limit differs from baseline")
     # The experiment route is gone from the production image: refused before TX.
     debug_before = live.checked("debug", host_args=()).get("observed")
     refusal = live.call("driver-experiment", host_args=("pair", "96", "1", "4097"))
     debug_after = live.checked("debug", host_args=()).get("observed")
     out["experiment_refusal"] = {"ok": refusal.get("ok"), "result": refusal.get("result"),
                                  "observed": [debug_before, debug_after]}
+    if (refusal.get("ok") is not False or refusal.get("result") != "unsupported"
+            or type(debug_before) is not int or debug_before != debug_after):
+        raise probe.BenchError("withdrawn experiment was not refused before traffic")
     rows = []
     for name, words in (("positive", [0x0000, 0x012C]), ("negative", [0xFFFF, 0xFED4])):
         rows.append(live.setting(address, "drive.%s-limit" % name, words, baseline, facts))
@@ -1037,22 +1049,30 @@ def run_r10(live, result, baseline, address=OWNER):
     out["limits_ending"] = ending
     for name in ("positive", "negative"):
         result.field(address, "drive.%s-limit" % name, before[name], ending[name], ending[name] == before[name])
+    if ending != before:
+        raise probe.BenchError("unverified limit inverse")
     # Production nonzero offset: auxiliary 6, method 35, HOMED-low start for an observable completion.
     snapshot = home_snapshot(live, address)
     out["home_snapshot"] = snapshot
     out["auxiliary_set"] = live.setting(address, "homing.auxiliary", 6, baseline, facts)
     homes = []
     for offset in (500, -500):
-        released = {"release": live.call("motor-release", address=address).get("outcome"),
-                    "enable": live.call("enable", address=address).get("outcome")}
+        released = {"release": live.checked("motor-release", address=address).get("outcome"),
+                    "enable": live.checked("enable", address=address).get("outcome")}
         time.sleep(1.1)
         released["state"] = state_flags(live, address)
         row = live.home(address, offset, HOME_FACTS + ("offset",))
         row["release_enable"] = released
         row["state_after"] = state_flags(live, address)
         homes.append(row)
+        if (row["terminal"].get("ok") is not True or row["terminal"].get("uncertain")
+                or row["state_after"]["position"] != offset):
+            raise probe.BenchError("R10 home outcome unresolved")
     out["homes"] = homes
+    probe.observe_stopped(live.console, address=address, timeout_s=live.timeout, stable=True)
     after = home_restore(live, address, snapshot)
+    if after["words"] != snapshot["words"] or live.rows[-1].get("session_ok") is not True:
+        raise probe.BenchError("R10 home inverse unconfirmed")
     out["home_restore"] = after
     if after["auxiliary"] != snapshot["auxiliary"]:
         live.setting(address, "homing.auxiliary", snapshot["auxiliary"], baseline, facts)
@@ -1127,7 +1147,8 @@ def run_case(console, record, args, case_id, folder, baseline):
         result.drives.append({"address": address, "stopped": s["ok"] and s["running"] is False and s["raw_speed"] == 0,
                               "alarm": bool(s["raw_alarm"]) or s["alarm_flag"] is not False, "enabled": s["enabled"],
                               "required_enabled": True})
-    records.use_drive(console, original, timeout_s=args.timeout)
+    if error is None:
+        records.use_drive(console, original, timeout_s=args.timeout)
     folder.write_json("ending_reads.json", ending)
     record["workload_verified"] = error is None
     _LAST["result"] = result
@@ -1135,7 +1156,7 @@ def run_case(console, record, args, case_id, folder, baseline):
         raise probe.BenchError(error)
 
 
-def main(argv=None):
+def arguments(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", default="COM13")
     parser.add_argument("--case", choices=tuple(CASES), required=True)
@@ -1150,18 +1171,28 @@ def main(argv=None):
     folder = records.RunFolder.from_path(args.run_dir)
     if folder.prompt != "10":
         parser.error("paired-values run folders are wired bench 10 (YYYY-MM-DD_wb10_slug)")
+    return args
+
+
+def run_folder(args, *, check_board=None, **transport):
+    if transport and args.case != "R10":
+        raise ValueError("the HIL runner supports only the production pair regression")
+    folder = records.RunFolder.from_path(args.run_dir)
+    _LAST.clear()
     image = {"path": str(args.firmware.as_posix()), "sha256": records.sha256_file(args.firmware)}
     baseline = records.load_baseline()
     folder.create()
     scenario = records.write_scenario(folder, **scenario_record(args, args.case, image, args.commit))
-    failure = None
+    failure, closed = None, False
     try:
-        run_recorded(port=args.port, scenario="paired-values", inputs={"case": args.case},
+        (check_board or records.check_board)(args.port)
+        summary = run_recorded(port=args.port, scenario="paired-values", inputs={"case": args.case},
                                run=lambda console, rec: run_case(console, rec, args, args.case, folder, baseline),
                                address=CASES[args.case]["drives"][0], timeout_s=args.timeout, firmware=args.firmware,
                                refresh=False, paths={"summary": folder / "summary.json", "jsonl": folder / "session.jsonl",
                                                      "console": folder / "console.log"},
-                               max_bytes=64 * 1024 * 1024)
+                               max_bytes=64 * 1024 * 1024, **transport)
+        closed = summary["port_closed"]
     except Exception as error:  # The summary and evidence stay; the result records the failure.
         failure = str(error)
     result = _LAST.get("result")
@@ -1181,7 +1212,7 @@ def main(argv=None):
                                   "reason": "not written in this run" if failure is None else
                                             "no restoration entry after the case stopped: " + failure})
     restoration = {"outputs_off": result.outputs_off, "fields": result.fields, "drives": result.drives,
-                   "port_closed": True}
+                   "port_closed": closed}
     records.write_result(folder, commit=args.commit, image=image, cases=[case], restoration=restoration,
                          deviations=result.deviations + ([failure] if failure else []))
     report = records.check_run(folder.path)
@@ -1190,6 +1221,11 @@ def main(argv=None):
 
 
 _LAST = {}
+
+
+def main(argv=None):
+    return run_folder(arguments(argv))
+
 
 if __name__ == "__main__":
     sys.exit(main())

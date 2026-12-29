@@ -1781,7 +1781,9 @@ def case_verdicts(run, cid, detail, error):
                 None if standstill is None else round((t["stop_due_us"] / 1e6) - standstill, 3))
         else:
             r = t.get("result") or {}
-            ok = (not t.get("refused") and r.get("outcome") == "attributed" and
+            observed = r.get("outcome") == "attributed" or (
+                kind == "deadman-pv" and witnessed_lapse(t, r, case.get("rpm", 30)))
+            ok = (not t.get("refused") and observed and
                   r.get("completion") == "velocity_stopped" and not (t.get("settle") or {}).get("moving"))
             ok = ok and (deadman_before_width(t) if kind == "deadman-jog" else stopped_before_stop(t))
             if kind == "deadman-pv":  # The run moves in the stored speed's direction (PV3n: negative).
@@ -1904,6 +1906,33 @@ def deadman_before_width(trial) -> bool:
     end = last_change_time(trial)
     return bool(on and width and r.get("completion") == "velocity_stopped" and off >= on + width * 1000 - 5000 and
                 end is not None and end < on / 1e6 + width / 1000.0)
+
+
+def witnessed_lapse(trial, result, rpm):
+    """A later prepared stop ends the observer with STOPPED even after a dead-man stop."""
+    sent = trial.get("stop_sent") or {}
+    reply = sent.get("reply") or {}
+    arm = trial.get("armed") or {}
+    on = trial.get("on_us")
+    edge = result.get("stop_input_us")
+    end = result.get("completed_us")
+    if not (result.get("outcome") == "stopped" and result.get("missing") == [] and
+            arm.get("layout") == "pv2-deadman" and arm.get("stored_rpm") == rpm and
+            arm.get("address") in (1, 2, 4) and arm["address"] == reply.get("address") and
+            result.get("start") == "observed" and result.get("running_observed") is True and
+            result.get("stop_input_observed") is True and result.get("further") == "none_seen" and
+            result.get("stop_requested") is True and result.get("stopped_after_stop") is True and
+            result.get("stop_id") and result["stop_id"] == reply.get("operation_id") and
+            reply.get("ok") is True and reply.get("completion") == "observed" and reply.get("stop_policy") == "fast" and
+            (trial.get("lapse") or {}).get("lapse_at_s") == 0.5 and sent.get("at_s", 0) >= 2 and
+            on and on == result.get("on_us") and edge and end and on + 500000 <= edge < end < on + 2000000 and
+            result.get("completed_change") == result.get("position_change") and
+            (trial.get("settle") or {}).get("moving") is False):
+        return False
+    # Require another checked observation of the same endpoint before the two-second stop.
+    return any(s.get("change") == result["completed_change"] and
+               end < (s.get("request_us") or 0) < (s.get("reply_us") or 0) < on + 2000000
+               for s in trial.get("timeline", []))
 
 
 def stopped_before_stop(trial) -> bool:

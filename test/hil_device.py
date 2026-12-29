@@ -17,14 +17,17 @@ def relations(addresses, functions=None):
 
 
 class Device:
-    def __init__(self, executable):
+    def __init__(self, executable, profile="ESS"):
         self.clock = Clock()
         self.rows = []
         self.pending = bytearray()
         self.closed = False
         self.last = 0
-        self.child = subprocess.Popen([executable, "--synthetic-console"], stdin=subprocess.PIPE,
+        mode = {"ESS": "console", "LC57BK": "lc57", "TL57": "tl57"}[profile]
+        self.child = subprocess.Popen([executable, "--synthetic-" + mode], stdin=subprocess.PIPE,
                                       stdout=subprocess.PIPE, text=True, encoding="utf-8")
+        if profile != "ESS":
+            return
         baseline = records.load_baseline()
         for address in (1, 2, 4):
             drive = baseline["drives"][str(address)]

@@ -118,6 +118,9 @@ class CampaignTest(unittest.TestCase):
 
     def selection(self, fixture, cases, framework="arduino", alter=None, prefix=""):
         result = dict(fixture=fixture, framework=framework, image=str(self.image), cases=list(cases), tapes={})
+        if fixture != "sim-ess":
+            result["authorization"] = rehearsal.profile_authorization(
+                fixture, rehearsal.artifact(self.image)["sha256"], list(cases))
         for key in cases:
             path = self.root / (prefix + key.replace("/", "-") + ".json")
             rows = exchanges(key)
@@ -208,10 +211,40 @@ class CampaignTest(unittest.TestCase):
         incomplete = self.selection("sim-ess", ("ESS/B01/1",))
         with self.assertRaisesRegex(ValueError, "required initial steps"):
             rehearsal.prepare(incomplete, self.inventory)
-        incomplete["cases"].append("ESS/wb11/L9")
-        incomplete["tapes"]["ESS/wb11/L9"] = "unused"
-        with self.assertRaisesRegex(ValueError, "Plan-only"):
-            rehearsal.prepare(incomplete, self.inventory)
+        with patch.dict(rehearsal.ROUTES):
+            del rehearsal.ROUTES["ESS/wb19/D1"]
+            with self.assertRaisesRegex(ValueError, "missing mandatory route"):
+                hil.case_inventory(self.inventory["profiles"])
+        for key, info in self.inventory["cases"].items():
+            if info["state"] != "source refusal":
+                continue
+            fixture = next(k for k, v in rehearsal.FIXTURES.items() if v == info["profile"])
+            excluded = dict(incomplete, fixture=fixture, cases=[key], tapes={key: "unused"})
+            with self.subTest(key=key), self.assertRaises(ValueError) as error:
+                rehearsal.prepare(excluded, self.inventory)
+            self.assertIn(info["reason"], str(error.exception))
+
+    def test_close_failure_and_evidence_separation(self):
+        plan = rehearsal.prepare(self.selection("sim-ess", rehearsal.REQUIRED["ESS"]), self.inventory)
+        with self.assertRaisesRegex(ValueError, "physical evidence"):
+            rehearsal.synthetic_output(rehearsal.ROOT / "build/bench/rehearsal/plan.json")
+        out = self.root / "no-close"
+        with patch.object(Path, "rename", side_effect=OSError("close refused")):
+            self.assertEqual(rehearsal.execute(plan, out, self.inventory), 2)
+        report = rehearsal.read_json(out / "campaign.json")
+        self.assertFalse(report["ok"])
+        self.assertIn("close refused", report["close_error"])
+        self.assertTrue((out / "rehearsal-open.json").exists())
+
+    def test_profile_authorization(self):
+        selection = self.selection("sim-lc57bk", ["LC57BK/12A/Q1"])
+        authorization = selection.pop("authorization")
+        with self.assertRaisesRegex(ValueError, "authorization"):
+            rehearsal.prepare(selection, self.inventory)
+        for override in (dict(model="TL57"), dict(fixture="sim-ess"), dict(image="old"),
+                         dict(cases=[]), dict(baud=4800), dict(address=1)):
+            with self.assertRaisesRegex(ValueError, "authorization"):
+                rehearsal.prepare(dict(selection, authorization={**authorization, **override}), self.inventory)
 
     def test_nested_runners_propagate_actual_record_exits(self):
         required = (*rehearsal.REQUIRED["ESS"], *(f"ESS/standstill/{a}" for a in (1, 2, 4)))
