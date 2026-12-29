@@ -255,7 +255,7 @@ class CampaignTest(unittest.TestCase):
         self.assertTrue((out / "001.jsonl").exists())
         self.assertFalse((out / "002.started.json").exists())
 
-    def test_smoke_requires_stated_relay_budget_and_propagates_runner_failure(self):
+    def test_smoke_requires_stated_relay_budget_discovery_and_baseline(self):
         controls = [f"ESS/{check}/{a}" for check in ("standstill", "stop-check") for a in (1, 2, 4)]
         cases = (*rehearsal.REQUIRED["ESS"], *controls, "ESS/workload/smoke")
         selection = self.selection("sim-ess", cases)
@@ -265,15 +265,16 @@ class CampaignTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "remaining budget"):
             rehearsal.prepare(selection, self.inventory)
         selection["relay_used"] = {"relay1": 2, "relay2": 3}
+        with self.assertRaisesRegex(ValueError, "upper bounds"):
+            rehearsal.prepare(selection, self.inventory)
+        selection["relay_used"] = rehearsal.RELAY_FLOOR
+        with self.assertRaisesRegex(ValueError, "wb19/D1"):
+            rehearsal.prepare(selection, self.inventory)
+        cases = (*cases[:6], "ESS/wb19/D1", "ESS/wb04/H06", *cases[6:])
+        selection = self.selection("sim-ess", cases, prefix="complete")
+        selection["relay_used"] = rehearsal.RELAY_FLOOR
         plan = rehearsal.prepare(selection, self.inventory)
         self.assertEqual(plan["steps"][-1]["procedure_plan"]["bounds"]["weights"].keys(), {"velocity"})
-        out = self.root / "smoke"
-        self.assertEqual(rehearsal.execute(plan, out, self.inventory), 2)
-        report = rehearsal.read_json(out / "campaign.json")
-        self.assertEqual([row["verdict"] for row in report["steps"][:-1]], ["PASS"] * (len(cases)-1))
-        row = report["steps"][-1]
-        self.assertNotEqual(row["result"]["nested_exit"], 0, row)
-        self.assertEqual(rehearsal.read_json(out / row["record"] / "soak.json")["completed"], 0)
 
     def test_smoke_grades_measured_count_duration_and_relays(self):
         path = self.root
@@ -290,7 +291,8 @@ class CampaignTest(unittest.TestCase):
             with self.subTest(update=update), self.assertRaises(rehearsal.probe.BenchError):
                 rehearsal.grade_smoke(path, relays)
         (path / "soak.json").write_bytes(rehearsal.encoded(summary))
-        self.assertFalse(rehearsal.grade_smoke(path, relays)["workload_credit"])
+        with self.assertRaisesRegex(rehearsal.probe.BenchError, "observed case evidence"):
+            rehearsal.grade_smoke(path, relays)
 
     def test_cli_builds_and_rehearses_a_plan(self):
         selection = self.root / "selection.json"

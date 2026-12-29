@@ -535,6 +535,7 @@ def stop_confirmed(reply, item, address, policy="normal"):
 
 
 class Run:
+    timer = time
     address = 1  # Selected drive; tools built without __init__ keep node 1.
     pending_stop = None
     safety_attempted = False
@@ -552,7 +553,8 @@ class Run:
     read_binding = None
     emergency_address = None
 
-    def __init__(self, args):
+    def __init__(self, args, *, console=None, timer=time):
+        self.timer = timer
         self.args = args
         self.addresses = args.addresses
         self.address = self.addresses[0]
@@ -573,16 +575,16 @@ class Run:
         self.out = pathlib.Path(args.out)
         self.out.mkdir(parents=True, exist_ok=True)
         self.random = random.Random(args.seed)
-        self.console = Console(args.port, self.out)
+        self.console = Console(args.port, self.out) if console is None else console
         self.cases = open(self.out / "cases.csv", "a", encoding="utf-8")
         self.counts = collections.Counter()
         self.anomalies = []
         self.usb_stalls = []
         self.health = None
         self.subdivision, self.ceiling = 1000, 2000
-        self.started = time.time()
+        self.started = self.timer.time()
         self.moved = 0
-        self.host = host_info()
+        self.host = host_info() if console is None else dict(synthetic=True)
         self.completed = 0
         self.active_s, self.rest_s, self.ended = 0.0, 0.0, "preflight"
         self.by_design = set()     # Drives that move by design in the current case.
@@ -687,11 +689,11 @@ class Run:
         After a stop, firmware 0x0029 can still change its reported position by
         one increment for about 1.5 s. Other drives are compared with this value.
         """
-        first = time.monotonic()
+        first = self.timer.monotonic()
         since = position = None
         while True:
             fields = self.state()
-            now = time.monotonic()
+            now = self.timer.monotonic()
             current = fields.get("position")
             if (now - first > limit or type(current) is not int or not alarm_free(fields)
                     or fields["raw_motion"] & RUNNING or type(fields.get("raw_speed")) is not int):
@@ -924,15 +926,15 @@ class Run:
     def settle(self, limit):
         """Sample until not RUNNING. Returns samples; never sends a stop."""
         samples = []
-        end = time.time() + limit
+        end = self.timer.time() + limit
         while True:
             fields = self.state(check=False)
-            samples.append((round(time.time() - self.t0, 3), fields.get("raw_motion"), fields.get("raw_speed"), fields.get("position"), fields.get("raw_alarm")))
+            samples.append((round(self.timer.time() - self.t0, 3), fields.get("raw_motion"), fields.get("raw_speed"), fields.get("position"), fields.get("raw_alarm")))
             if fields.get("raw_alarm"):
                 raise Anomaly("ALARM", samples[-8:])
             if not fields.get("raw_motion", 0) & RUNNING:
                 return samples
-            if time.time() > end:
+            if self.timer.time() > end:
                 raise Anomaly("RUNNING_STUCK", samples[-8:])
             self.cross_read()
             self.console.pump(self.random.uniform(0.05, 0.25))
@@ -1021,7 +1023,7 @@ class Run:
 
     def start_move(self, steps, rpm):
         self.before_motion()
-        self.t0 = time.time()
+        self.t0 = self.timer.time()
         command = f"move relative {steps} steps native {rpm} configured"
         if getattr(self.args, "usb", None) == "saturate":
             return self.console.send(command)
@@ -1343,7 +1345,7 @@ class Run:
         self.closing_case = False
         self.reset_interlock()
         self.console.reset_mcu()
-        self.t0 = time.time()
+        self.t0 = self.timer.time()
         self.console.send("debug " + self.args.debug, 3.0)
         self.after_reset()
         self.console.pump(0.3)
@@ -1368,7 +1370,7 @@ class Run:
 
     def simple_move(self, command, steps, ramps):
         rpm, accel, decel = ramps
-        self.t0 = time.time()
+        self.t0 = self.timer.time()
         self.before_motion()
         op = self.begin_write(command)
         wait = self.duration(abs(steps), rpm) + (accel + decel) / 1000 + 5
@@ -1465,7 +1467,7 @@ class Run:
         before = self.prepare()
         reply = self.start_move(steps, rpm)
         original = reply["operation_id"]
-        while time.time() - self.t0 < delay:
+        while self.timer.time() - self.t0 < delay:
             self.console.pump(0.005)
         interrupt = self.interrupt(original)
         if not interrupt.get("ok"):
@@ -1575,18 +1577,18 @@ class Run:
         c = self.console
         if self.pending_write or self.home_due or self.profile_due or self.pending_stop:
             self.safety_stop()  # No diagnostic wait ahead of a possible moving drive.
-        begun = time.time()
+        begun = self.timer.time()
         arrivals = []
         probe_sent = False
-        while time.time() - begun < 20:
+        while self.timer.time() - begun < 20:
             count = len(c.ring)
             c.pump(0.1)
             if len(c.ring) != count:
-                arrivals.append(round(time.time() - begun, 2))
-            if not probe_sent and time.time() - begun > 8:
+                arrivals.append(round(self.timer.time() - begun, 2))
+            if not probe_sent and self.timer.time() - begun > 8:
                 # Host to device traffic alone: does input wake the stuck output?
                 probe_sent = True
-                c.ring.append((round(time.time(), 3), ">> newline probe"))
+                c.ring.append((round(self.timer.time(), 3), ">> newline probe"))
                 c.port.write(b"\n")
         stalled_only = not arrivals
         c.close()
@@ -1656,11 +1658,11 @@ class Run:
     def postmortem(self):
         """Read the state after the failure and any immediate safety stop."""
         samples = []
-        end = time.time() + 15
-        while time.time() < end:
+        end = self.timer.time() + 15
+        while self.timer.time() < end:
             try:
                 f = self.state(check=False)
-                samples.append((round(time.time() - self.started, 2), f.get("raw_motion"), f.get("raw_alarm"), f.get("raw_speed"), f.get("position")))
+                samples.append((round(self.timer.time() - self.started, 2), f.get("raw_motion"), f.get("raw_alarm"), f.get("raw_speed"), f.get("position")))
             except (Anomaly, Unresponsive) as exc:
                 samples.append(str(exc))
                 self.console.pump(0.5)
@@ -1824,10 +1826,10 @@ class Run:
     def saturation_flood(self, row, count, stop_at):
         """A missing counter or interrupted write must leave the unanswered IDs."""
         c = self.console
-        begun = time.monotonic()
+        begun = self.timer.monotonic()
         try:
             self.flood(count, stop_at, record=row)
-            row["seconds"] = round(time.monotonic() - begun, 2)
+            row["seconds"] = round(self.timer.monotonic() - begun, 2)
             try:
                 row["dropped_after"] = self.saturation_counter()
             except Unresponsive as error:
@@ -1961,7 +1963,7 @@ class Run:
             self.safety_stops.append((None, "release failed", str(error)))
 
     def summary(self, final=None):
-        data = dict(elapsed_s=round(time.time() - self.started), moved_increments=self.moved, counts=dict(self.counts),
+        data = dict(elapsed_s=round(self.timer.time() - self.started), moved_increments=self.moved, counts=dict(self.counts),
                     profile_pin=self.profile_pin, profile_due=self.profile_due, restore_pending=self.restore_pending,
                     pending_stop=self.pending_stop, latest_profile_checks=self.profile_checks,
                     reset_profiles=self.reset_profiles,
@@ -2063,13 +2065,13 @@ class Run:
         if self.args.subdivision is not None:
             self.require_stop_capacity()
             self.set_subdivision(self.args.subdivision)
-        started = time.monotonic()
+        started = self.timer.monotonic()
         self.rest_s, self.ended = 0.0, "interrupted"
         rest = started + 1200
         written = 0
         limit = getattr(self.args, "cases", None)
         while True:
-            now = time.monotonic()
+            now = self.timer.monotonic()
             self.active_s = now - started - self.rest_s
             if limit is not None and self.completed >= limit:
                 self.ended = "case limit"
@@ -2079,7 +2081,7 @@ class Run:
                 break
             if now >= rest:
                 self.console.pump(60)
-                resumed = time.monotonic()
+                resumed = self.timer.monotonic()
                 self.rest_s += resumed - now
                 rest = resumed + 1200
                 continue
@@ -2088,7 +2090,7 @@ class Run:
             self.read_ids = {}
             # The preceding case has verified every stop and returned all sources.
             self.stops = {}
-            begun = time.monotonic()
+            begun = self.timer.monotonic()
             try:
                 address = self.random.choice(self.addresses)
                 self.select(1 if name == "simple_boot" else address)
@@ -2117,7 +2119,7 @@ class Run:
                     with (self.out / "cases.jsonl").open("a", encoding="utf-8") as log:
                         log.write(json.dumps(row) + "\n")
                 note = f"a={self.address} {note}"
-                self.cases.write(f"{time.strftime('%H:%M:%S')},{name},ok,{time.monotonic() - begun:.2f},{note}\n")
+                self.cases.write(f"{time.strftime('%H:%M:%S')},{name},ok,{self.timer.monotonic() - begun:.2f},{note}\n")
                 self.cases.flush()
                 self.completed += 1
                 self.counts[name] += 1
@@ -2126,7 +2128,7 @@ class Run:
                 kind = exc.kind if isinstance(exc, Anomaly) else "CONSOLE_UNRESPONSIVE"
                 detail = exc.detail if isinstance(exc, Anomaly) else str(exc)
                 self.ended = "USB stall" if kind == "CONSOLE_UNRESPONSIVE" else "anomaly"
-                elapsed = time.monotonic() - begun
+                elapsed = self.timer.monotonic() - begun
                 entry = dict(when=time.strftime("%H:%M:%S"), case=name, address=self.address,
                              kind=kind, detail=str(detail))
                 self.anomalies.append(entry)
@@ -2177,7 +2179,7 @@ def relay_totals(text):
     return totals
 
 
-def main():
+def arguments(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", default="COM13")
     parser.add_argument("--out", required=True)
@@ -2203,7 +2205,7 @@ def main():
     parser.add_argument("--declare-unconnected", action="store_true",
                         help="state that no drive terminal is wired; declared again after each useaddr; "
                              "refused when the board table declares a terminal of that drive connected or is invalid")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     try:
         args.addresses = [int(a) for a in args.addresses.split(",")]
     except ValueError:
@@ -2224,8 +2226,15 @@ def main():
     if args.usb != "saturate":
         for problem in workload_plan(args, args.addresses)["problems"]:
             parser.error(problem)
-    keep_awake()
-    run = Run(args)
+    return args
+
+
+def run_workload(args, *, console=None, timer=time):
+    if console is None:
+        keep_awake()
+        run = Run(args)
+    else:
+        run = Run(args, console=console, timer=timer)
     code = 1
     try:
         if args.usb == "saturate":
@@ -2253,6 +2262,10 @@ def main():
         print(a["when"], a["case"], a["kind"], a["detail"][:400])
         print("  post", (a.get("postmortem") or [])[:3], "rec", a.get("recovery"))
     return code
+
+
+def main():
+    return run_workload(arguments())
 
 
 if __name__ == "__main__":

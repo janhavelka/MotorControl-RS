@@ -461,7 +461,7 @@ def boundary(live, scan_tokens, cid):
     detail["recover"] = {k: recovered.get(k) for k in ("ok", "result", "outcome")}
     for attempt in range(41):
         if attempt:
-            time.sleep(0.05)
+            getattr(live.console, "sleep", time.sleep)(0.05)
         restore = live.call("discover", host_args=("restore",))
         detail.update(restore=restore.get("result"), restore_ok=restore.get("ok"))
         if restore.get("ok") or restore.get("result") != "recovery_required":
@@ -565,7 +565,7 @@ def submit(live, intents, mode, label, *, stop=None):
         live.call("group-plan-clear")
         return trial
     if stop:
-        time.sleep(STOP_AFTER_S)
+        getattr(live.console, "sleep", time.sleep)(STOP_AFTER_S)
         trial["stop_policy"] = stop
         trial["stop_attempted"] = True
         stop_handle = live.console.begin("group-stop", host_args=(stop,), timeout_s=max(live.timeout, 10))
@@ -736,7 +736,7 @@ def selected_move(live, address, steps, *, stop_after=None):
                                 address=address, timeout_s=max(live.timeout, steps / (RPM * 1000 / 60) + 10))
     out["accepted"] = handle.accepted
     if stop_after and handle.accepted:
-        time.sleep(stop_after)
+        getattr(live.console, "sleep", time.sleep)(stop_after)
         out["stop_attempted"] = True
         stop = out["stop_terminal"] = live.call("stop", stop_policy="fast", address=address)
         out["stop"] = stop.get("outcome")

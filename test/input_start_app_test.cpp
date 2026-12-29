@@ -24,6 +24,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <functional>
+#include <iostream>
 #include <map>
 #include <memory>
 #include <sstream>
@@ -48,16 +49,23 @@ struct FakeBench final : BenchIo::Port {
     // returns FAILED with a ready view showing it on, or with a view not ready.
     bool failOnActive = false, failOnUnready = false;
     uint32_t inputEdges = 0, inputOverwritten = 0; // aux1 ring counters (BenchIo::InputView).
+    BenchIo::EdgeRing aux;
+    bool simulatedAux = false, auxActive = true;
     std::function<void(uint8_t)> rising; // Simulator hook: the drives see an input edge.
     uint64_t now() const { return hardware.time; }
     void view(BenchIo::View& v) const {
         v = BenchIo::View(); v.ready = true; v.nowUs = now();
         for (uint8_t i = 0; i < BenchIo::OUTPUTS; ++i) v.outputs[i] = outputs[i];
         v.input.known = true; v.input.edges = inputEdges; v.input.overwritten = inputOverwritten;
+        if (simulatedAux) {
+            v.input.active = auxActive;
+            aux.copy(v.input);
+        }
     }
     void off(uint8_t i, BenchIo::OffReason reason) {
         if (!outputs[i].active || stuck) return;
         outputs[i].active = false; outputs[i].offUs = now(); outputs[i].offReason = reason;
+        outputs[i].dueUs = 0;
     }
     BenchIo::Result apply(const BenchIo::Request& r, BenchIo::View& v) override {
         ++applies;
@@ -101,6 +109,8 @@ struct Drive {
     uint16_t positionReplyWords = 6; // Allow a valid CRC with the wrong FC03 payload length.
     unsigned runningReads = 0, starts = 0, repeats = 0, restartIn = 0; ///< repeats: further starts while the input stays active.
     int32_t pending = 0;
+    uint64_t serialStart = 0;
+    int32_t serialOrigin = 0;
     bool runForever = false;
     bool ptRepeat = false; ///< repeats restart the PT record while X0 stays active.
     uint8_t lastRecord = 0;
@@ -184,7 +194,26 @@ void edge(uint8_t output) {
 }
 // The effective level of terminal t: the source, inverted by polarity 1.
 bool effectiveLevel(const Drive& d, uint8_t t) { return (((bench.inputs() ^ d.regs[0x0040]) >> t) & 1u) != 0; }
+// Constant speed at the simulated fixture's 1000 command counts per turn.
+void progressSerialMove(Drive& d) {
+    if (!d.serialStart) return;
+    const int64_t delta = static_cast<int64_t>(d.pending) - d.serialOrigin;
+    const auto travel = (hardware.time - d.serialStart) * d.regs[0x0023] / 60000;
+    if (travel >= static_cast<uint64_t>(std::abs(delta))) {
+        setPosition(d, d.pending);
+        d.serialStart = 0;
+        d.regs[0x000C] = 0;
+    } else {
+        const auto sign = delta < 0 ? -1 : 1;
+        d.regs[0x000C] = static_cast<uint16_t>(sign * d.regs[0x0023]);
+        setPosition(d, static_cast<int32_t>(d.serialOrigin + sign * static_cast<int64_t>(travel)));
+    }
+}
 uint16_t readWord(Drive& d, uint16_t reg) {
+    if (reg == 7 && d.serialStart) {
+        progressSerialMove(d);
+        if (d.serialStart) return 4;
+    }
     if (reg == 0x0008)
         return static_cast<uint16_t>((d.afterInversion ? bench.inputs() ^ d.regs[0x0040] : bench.inputs()) | d.regs[0x0008]);
     if (reg == 0x0007 && d.velocityRun) {
@@ -220,6 +249,22 @@ uint16_t readWord(Drive& d, uint16_t reg) {
 void writeWord(Drive& d, uint16_t reg, uint16_t value) {
     if (reg >= 0x140) return;
     d.regs[reg] = value;
+#if MOTORCONTROLRS_LOAD_FIXTURE
+    if (reg == 0x0027 && value == 2) {
+        d.runForever = true;
+        d.regs[0x000C] = d.regs[0x001D];
+    }
+    if (reg == 0x0027 && (value & 1)) {
+        d.serialOrigin = position(d);
+        d.pending = pair(d, 0x0024) + ((value & 4) ? 0 : d.serialOrigin);
+        d.serialStart = hardware.time;
+    }
+    if (reg == 0x0027 && (value & 0x0300)) {
+        progressSerialMove(d);
+        d.serialStart = 0;
+    }
+    if (reg == 0x002D && (value == 17 || value == 18)) d.regs[0x0007] = value == 17 ? 16 : 1;
+#endif
     if (reg == 0x0027 && (value & 0x0300)) { d.runningReads = 0; d.runForever = false; d.velocityRun = false; d.regs[0x000C] = 0; } // Stop.
 }
 void serveBus() {
@@ -250,25 +295,45 @@ void serveBus() {
     scheduleReply(std::max(hardware.writeStarted + frame.size() * 87 + 1000, hardware.time + 1000) +
         (replyDelay ? replyDelay(frame) : 0), reply);
 }
-void step(uint32_t us = 20) { advanceHardware(hardware.time + us); serviceApplication(); serveBus(); }
+void step(uint32_t us = 20) {
+    advanceHardware(hardware.time + us);
+    serviceApplication();
+    serveBus();
+    if (bench.simulatedAux) {
+        auto& d = drives.at(4);
+        const auto function = d.regs[0x004C];
+        const bool running = d.runningReads || d.serialStart || d.runForever || d.velocityRun;
+        const bool asserted = (function == 2 && running) || (function == 9 && (d.regs[0x004F] & 1));
+        if (function == 0 || function == 2 || function == 9) {
+            d.regs[9] = static_cast<uint16_t>((d.regs[9] & ~1u) | (asserted ? 1u : 0u));
+            if (bench.auxActive == asserted) {
+                bench.auxActive = !asserted;
+                bench.aux.push(hardware.time, bench.auxActive);
+            }
+        }
+    }
+}
 void pump(unsigned count = 64) { for (unsigned i = 0; i < count; ++i) step(); }
 template <typename Done> void runUntil(Done done, unsigned limit = 600000) {
     for (unsigned i = 0; i < limit && !done(); ++i) step(20);
     assert(done());
 }
 void fresh(const std::vector<uint8_t>& present = {1, 2, 4, 5}, uint32_t enableWaitMs = ENABLE_WAIT_DEFAULT_MS,
-           const int8_t* terminals = OUTPUT_TERMINAL, uint32_t observationMaxAgeMs = 0) {
+           const int8_t* terminals = OUTPUT_TERMINAL, uint32_t observationMaxAgeMs = 0,
+           bool threeDriveFixture = false) {
     if (app) { app->~App(); std::free(app); app = nullptr; }
     uart.~Esp32S3Uart(); new (&uart) Esp32S3Uart;
     resetHardware(); resetUsbConsole(); platformReady = false;
     drives.clear(); frames.clear(); replyDelay = nullptr; servedWrites = 0;
     bench.~FakeBench(); new (&bench) FakeBench(); bench.rising = edge; bench.terminals = terminals;
     for (const auto address : present) addDrive(address);
-    ApplicationOptions options; options.moveTimeoutMs = 3000; options.benchIo = &bench;
+    ApplicationOptions options;
+    if (!threeDriveFixture) options.moveTimeoutMs = 3000;
+    options.benchIo = &bench;
     options.enableWaitMs = enableWaitMs; options.observationMaxAgeMs = observationMaxAgeMs;
-    options.fixtureWiringSupplied = true; options.fixtureWiringCount = 4;
+    options.fixtureWiringSupplied = true; options.fixtureWiringCount = threeDriveFixture ? 3 : 4;
     const FixtureWiringEntry table[4] = {{1, 0xF, 0x0}, {2, 0xF, 0x0}, {4, 0xF, 0x1}, {5, 0xF, 0x0}};
-    for (unsigned i = 0; i < 4; ++i) options.fixtureWiring[i] = table[i];
+    for (unsigned i = 0; i < options.fixtureWiringCount; ++i) options.fixtureWiring[i] = table[i];
     options.benchOutputTerminalsSupplied = true;
     for (unsigned i = 0; i < 4; ++i) options.benchOutputTerminals[i] = terminals[i];
     assert(beginApplication({Board::kRs485TxPin, Board::kRs485RxPin, Board::kRs485DeRePin,
@@ -2644,7 +2709,41 @@ void testPtArmTravelBound() {
     assert(session().members[0].expectedEndpoint == 800);
     command("@9 disarm " + std::to_string(id) + "\n"); pump(200); assert(releaseOperation(id));
 }
-int main() {
+// The G0 transport test drives both normal console implementations through
+// the same memory-only UART, bench and register model as the tests above.
+int simulatedConsole() {
+    fresh({1, 2, 4}, ENABLE_WAIT_DEFAULT_MS, OUTPUT_TERMINAL, 0, true);
+    bench.simulatedAux = true;
+    for (unsigned i = 0; i < BenchIo::OUTPUTS; ++i) {
+        bench.outputs[i].gpio = static_cast<int>(i);
+        bench.outputs[i].offReason = BenchIo::OffReason::BOOT;
+    }
+    for (auto& entry : drives) {
+        std::string words;
+        if (!std::getline(std::cin, words)) return 2;
+        std::istringstream input(words);
+        for (auto& reg : entry.second.regs)
+            if (!(input >> reg)) return 2;
+    }
+    std::string line;
+    while (std::getline(std::cin, line)) {
+        if (line.size() > 1024) return 2;
+        const bool idle = !line.empty() && line[0] == '#';
+        const auto elapsed = idle ? std::stoul(line.substr(1)) : 20000ul;
+        if (!elapsed || elapsed > 2000000) return 2;
+        Serial.input = line.empty() || idle ? "" : line + "\n";
+        Serial.output.clear();
+        const auto until = hardware.time + elapsed;
+        while (hardware.time < until || !Serial.input.empty() || app->outputCount || app->console.outputPending()) {
+            step();
+            if (hardware.time > until + 500000) return 2;
+        }
+        std::cout << Serial.output << "\n#tick " << hardware.time << std::endl;
+    }
+    return 0;
+}
+int main(int argc, char** argv) {
+    if (argc == 2 && std::string(argv[1]) == "--synthetic-console") return simulatedConsole();
     testGroupArmRevokedDuringStaging();
     testMemberDriverContradiction();
     testQualifiedGroupPositionTrigger();

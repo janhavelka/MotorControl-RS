@@ -857,12 +857,13 @@ def inspect(live, session):
 
 
 def wait_phase(live, session, done, limit_s):
-    deadline = time.monotonic() + limit_s
+    clock = getattr(live.console, "clock", time.monotonic)
+    deadline = clock() + limit_s
     while True:
         s = inspect(live, session)
-        if done(s) or time.monotonic() >= deadline:
+        if done(s) or clock() >= deadline:
             return s
-        time.sleep(0.05)
+        getattr(live.console, "sleep", time.sleep)(0.05)
 
 
 def compact(session):
@@ -995,7 +996,8 @@ def armed_trial(live, form, value, width_ms, *, group=False, hook=None, limit_s=
         trial["line_rows"] = line_rows_check(live.current, trial["isolation"]["rows"])
         on_us = (decided.get("source") or {}).get("on_us")
         trial["on_us"] = on_us
-        began = time.monotonic()
+        clock = getattr(live.console, "clock", time.monotonic)
+        began = clock()
         timeline = []
         limit = limit_s or (width_ms / 1000.0 + 10.0)
         # A bench view every ~0.2 s (16 recent aux1 edges per view; a trial makes
@@ -1009,11 +1011,11 @@ def armed_trial(live, form, value, width_ms, *, group=False, hook=None, limit_s=
                 s = inspect(live, session)
                 timeline.append(dict(compact(s), now_us=v.get("now_us")))
             if hook is not None:
-                hook(live, s, time.monotonic() - began, trial)
-            if s["phase"] == "done" or time.monotonic() - began > limit:
+                hook(live, s, clock() - began, trial)
+            if s["phase"] == "done" or clock() - began > limit:
                 break
             turn += 1
-            time.sleep(0.15)
+            getattr(live.console, "sleep", time.sleep)(0.15)
         trial["timeline"] = timeline
         final = inspect(live, session)
         trial["session"] = final
