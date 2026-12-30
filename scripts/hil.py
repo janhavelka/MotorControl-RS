@@ -385,6 +385,7 @@ def main(argv=None):
     mode.add_argument("--list", action="store_true", help="print case IDs, runners and reasons for exclusion")
     mode.add_argument("--check", action="store_true", help="validate source documents and component registries")
     mode.add_argument("--prepare", type=Path, metavar="SELECTION", help="freeze an explicit synthetic campaign")
+    mode.add_argument("--describe", type=Path, metavar="PLAN", help="verify and display ordered steps, criteria and exclusions")
     mode.add_argument("--rehearse", type=Path, metavar="PLAN", help="execute a frozen campaign on synthetic byte tapes")
     parser.add_argument("--out", type=Path, help="new plan file for --prepare or new directory for --rehearse")
     args = parser.parse_args(argv)
@@ -392,6 +393,9 @@ def main(argv=None):
         parser.error("--out is required with --prepare or --rehearse only")
     try:
         inventory = plan()
+        if args.describe:
+            rehearsal.describe(rehearsal.read_json(args.describe), inventory)
+            return 0
         if args.prepare:
             rehearsal.write_new(rehearsal.synthetic_output(args.out),
                                 rehearsal.prepare(rehearsal.read_json(args.prepare), inventory))

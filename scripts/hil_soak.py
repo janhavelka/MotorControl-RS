@@ -27,6 +27,14 @@ def arguments(common, name, relay_arg, *, control=False):
     return args
 
 
+def relay_reserve(name, control):
+    """Reserve each possible PT trial, including one starting just before the deadline."""
+    if name != "pt_trigger":
+        return {}
+    trials = 1 if control else math.ceil(SEGMENT_SECONDS / stress.RELAY_MIN_INTERVAL_S)
+    return {soak.PT_RELAY: trials * soak.PT_RELAY_OPS_MAX}
+
+
 def require(condition, reason):
     if not condition:
         raise probe.BenchError(reason)
@@ -54,7 +62,11 @@ def ending_states(row, previous=0):
                                        for field in ("position_words", "binding", "serial")),
                 "missing or unstable ending position")
         for sample in pair:
-            require(sample["address"] == address and sample["operation_id"] > previous
+            require(all(type(sample[k]) is int for k in ("address", "operation_id", "speed", "alarm", "motion",
+                                                         "binding", "serial"))
+                    and isinstance(sample["position_words"], list) and len(sample["position_words"]) == 2
+                    and all(type(w) is int and 0 <= w <= 65535 for w in sample["position_words"])
+                    and sample["address"] == address and sample["operation_id"] > previous
                     and sample["speed"] == sample["alarm"] == 0 and not sample["motion"] & (4 | 8 | 16)
                     and sample["binding"] > 0 and sample["serial"] > 0, "stale or moving station")
             previous = sample["operation_id"]
@@ -112,7 +124,7 @@ def grade(path, name, used, load, *, control=False):
         require(data["case_limit"] is None and data["duration_s"] == SEGMENT_SECONDS
                 and data["duration_met"] is True and data["ended"] == "duration" and active >= SEGMENT_SECONDS,
                 "short or interrupted K1 segment")
-    health = hil_stress.grade_health(path, count, HEALTH_EVERY)
+    health = hil_stress.grade_health(path, count, HEALTH_EVERY, relays=data["relay_ops"])
     require(data["health_samples"] == health["samples"], "K1 health count mismatch")
     members, relays, last, seconds = set(), 0, 0, 0
     with (path / "cases.jsonl").open("rb") as stream:
@@ -121,7 +133,8 @@ def grade(path, name, used, load, *, control=False):
             require(len(raw) <= MAX_ROW and raw.endswith(b"\n"), "missing or truncated K1 case")
             row = json.loads(raw, object_pairs_hook=probe.unique_object, parse_constant=probe.invalid_constant)
             current = ending_states(row, last)
-            require(current > last and 0 < row["seconds"] <= active + .05, "stale K1 case")
+            require(current > last and type(row["seconds"]) in (int, float)
+                    and 0 < row["seconds"] <= active + .05, "stale K1 case")
             last = current
             seconds += row["seconds"]
             observed, operations = observation(name, row)

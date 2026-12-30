@@ -86,9 +86,12 @@ ROUTES = {
 
 
 HOLDS = {
+    ("06", "O9"): "Err5 silence requires recovery. The original selected profile is unavailable for restoration.",
     ("09", "E1"): "Serial endpoint switches members without restoring the individual profile on each member.",
     ("09", "E1S"): "Wired 19 E1 requires a separate short enable-wait measurement image.",
     ("16", "A1"): "No pinned drive 4 return and renewed position evidence after Err5 and alarm clear.",
+    ("16", "A2"): "Err5 silence loses the selected motion profile. No confirmed same-binding return after recovery.",
+    ("16", "G1"): "The conflict clear needs motion 28. The stopped Err5 interlock rejects its RUNNING bit.",
     ("16", "A3"): "Requires A1 latched on the same drive, including its qualified return.",
     ("16", "A4"): "The inverted Y0 trial requires the same qualified alarm return as A1.",
     **{("16", name): "Stage 02 retains the 50000 increment/s ceiling. No separate boundary or creep observation."
@@ -126,9 +129,12 @@ def folder_routes():
         folder("05", case, "input-timing", 1, "--filter-value", str(value), *relay,
                "--traffic", "off", "--poll-depth", "1", "--evidence-mib", "64", "--evidence-records", "200000")
     for case in scenarios.bench_out.CASES:
-        folder("06", case, "outputs", 4, "--evidence-mib", "64", "--evidence-records", "200000")
+        if ("06", case) not in HOLDS:
+            folder("06", case, "outputs", 4, "--evidence-mib", "64", "--evidence-records", "200000")
     for case, spec in scenarios.bench_stop.CASES.items():
         extra = ("--deceleration", "100", "--stimulus", "input") if case == "S8" else ()
+        if case == "S9":
+            extra = ("--evidence-mib", "64", "--evidence-records", "200000")
         folder("07", case, "stop-inputs", 4, "--function", str(spec["functions"][0]), *extra)
     families = {v: k for k, v in scenarios.bench_starts.FAMILIES.items()}
     for case, spec in scenarios.bench_starts.CASES.items():
@@ -154,7 +160,7 @@ def folder_routes():
             if ((wired, case) not in HOLDS and not spec.get("reason")
                     and spec["kind"] not in ("not-run", "in-f1", "collision")):
                 address = 2 if wired == "16" or case.startswith("C") or case in ("T3", "T9") else 1
-                if (wired == "15" and spec.get("y0")) or (wired == "16" and case not in ("A2", "G1")):
+                if (wired == "15" and (case == "B" or spec.get("y0"))) or wired == "16":
                     address = 4
                 folder(wired, case, procedure, address, "--evidence-mib", "64", "--evidence-records", "200000")
 
@@ -578,6 +584,8 @@ def folder_arguments(route, image_path, commit, path, relay_used=None, relations
             selector = []
         if route.procedure == "pt-segments" and route.case in ("P3", "P3s"):
             selector.insert(1, "P1" if route.case == "P3" else "P11")
+        if route.procedure == "velocity-jog-pv" and route.case == "C4":
+            selector.insert(1, "C1")
         args = scenarios.arguments(common + ["--scenario", route.procedure, "--address", str(route.address),
                                              *selector, *route.options], synthetic_pt=True)
         if prior_l1:
@@ -633,7 +641,8 @@ def nested_plan(route, image, commit, relay_used, relations=None, prior_l1=None)
         plan = pairs.scenario_record(args, route.case, image, commit)
     elif route.owner == "soak":
         plan = soak.scenario_record(args, image, baseline)
-        problems = stress.plan_check(soak.plan_steps(args.only), relay_used)
+        reserve = hil_soak.relay_reserve(route.case, route.procedure == "control")
+        problems = stress.plan_check(soak.plan_steps(args.only), relay_used, reserve)
         if problems:
             raise ValueError("; ".join(problems))
     else:
@@ -646,7 +655,7 @@ def nested_plan(route, image, commit, relay_used, relations=None, prior_l1=None)
     # Normalize integer keys the same way as the record writer.
     procedure = json.loads(json.dumps(plan, allow_nan=False))
     return {"record": path, "procedure_plan": procedure, "relay_used": relay_used, "relations": relations,
-            "prior_l1": prior_l1}
+            "prior_l1": prior_l1, "relay_reserve": reserve if route.owner == "soak" else {}}
 
 
 def prior_run(path, image, framework, source):
@@ -716,6 +725,8 @@ def make_plan(selection, inventory):
             raise ValueError(f"{key}: unknown case or wrong fixture profile")
         if key not in ROUTES:
             raise ValueError(f"{key}: {info['reason']}")
+    if "ESS/wb13+21/W0c" in ids and "ESS/wb13+21/W0b" not in ids[:ids.index("ESS/wb13+21/W0c")]:
+        raise ValueError("signed W0c requires a preceding W0b on this image and drive")
     required = list(REQUIRED[profile])
     if profile == "LC57BK":
         if any("/12B/" in key for key in ids):
@@ -954,7 +965,7 @@ def grade_smoke(path, relay_used):
     case = decode(lines[0])
     member = hil_soak.velocity_member(case)
     hil_soak.ending_states(case)
-    health = hil_stress.grade_health(path, 1, hil_soak.HEALTH_EVERY)
+    health = hil_stress.grade_health(path, 1, hil_soak.HEALTH_EVERY, relays=summary["relay_ops"])
     return {"completed": 1, "active_s": summary["active_s"], "member": member, "health": health,
             "relay_ops": summary["relay_ops"], "workload_credit": False}
 
@@ -1068,13 +1079,38 @@ def synthetic_output(path):
     return out
 
 
-def execute(plan, out, inventory):
-    """Never open a port. A failed step halts the campaign and leaves its evidence."""
+def validate_plan(plan, inventory):
+    """Rebuild the plan from its original inputs before inspection or execution."""
     if not isinstance(plan, dict) or plan.get("mode") != "synthetic" or plan.get("live_authorized") is not False:
         raise ValueError("only a synthetic rehearsal plan is accepted")
     current, tapes = make_plan(plan["selection"], inventory)
     if encoded(current) != encoded(plan):
         raise ValueError("plan fields or frozen inputs changed")
+    return tapes
+
+
+def describe(plan, inventory):
+    validate_plan(plan, inventory)
+    print(f"{plan['profile']}  {plan['fixture']}  {plan['framework']}  synthetic only")
+    print("Image", plan["image"]["sha256"], "Plan", plan["plan_sha256"])
+    for step in plan["steps"]:
+        print("\n", step["step_id"], sep="")
+        print("Owner", step["owner"], "Member", step["address"], "Evidence", step["level"])
+        print("Setup", " -> ".join(step["setup"]))
+        print("Procedure", step["procedure"], "Repetitions", step["repetitions"])
+        if "procedure_plan" in step:
+            print(json.dumps(step["procedure_plan"], indent=2, sort_keys=True))
+        if step.get("relations"):
+            print("Required evidence", json.dumps(step["relations"], indent=2, sort_keys=True))
+        print("Cleanup", " -> ".join(step["cleanup"]))
+    print("\nOmitted cases")
+    for row in plan["omitted"]:
+        print(row["id"], row["reason"])
+
+
+def execute(plan, out, inventory):
+    """Never open a port. A failed step halts the campaign and leaves its evidence."""
+    tapes = validate_plan(plan, inventory)
     out = synthetic_output(out)
     out.mkdir(parents=True, exist_ok=False)
     marker = out / "rehearsal-open.json"

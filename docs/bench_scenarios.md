@@ -21,6 +21,7 @@ To prepare and execute a selection separately, use these modes.
 python scripts/hil.py --list
 python scripts/hil.py --plan
 python scripts/hil.py --prepare SELECTION.json --out PLAN.json
+python scripts/hil.py --describe PLAN.json
 python scripts/hil.py --rehearse PLAN.json --out NEW_DIRECTORY
 ```
 
@@ -31,16 +32,24 @@ framework, image SHA-256 and case. Its exchanges record one expected TX
 line and zero or more RX lines. The ordinary console parser and named
 runner issue commands. A mismatch fails the step. The plan binds the
 tape bytes, reviewed inputs and checked-out sources. Use a fresh plan
-and output directory for each diagnostic run.
+and output directory for each diagnostic run. Both `--describe` and
+`--rehearse` rebuild the plan and reject any difference. Review the
+ordered steps, per-member requirements, nested bounds, restoration
+and omitted cases before running. A transcript supplies replies only.
+It cannot add a command to the selected procedure.
 
 For full owner transcripts, build the native targets and run the first
-campaign below. Use the other two commands for isolated controls and K1.
+campaign below. Use the other commands for separate trial sets and K1.
 Adjust the native build path and executable suffix for your platform.
 
 ```text
+cmake -S . -B build/native -G Ninja -DBUILD_TESTING=ON
 cmake --build build/native --target hil_arduino hil_idf
 python test/hil_campaign_test.py build/native/hil_arduino.exe build/native/hil_idf.exe --replay-out build/ess20-owners
 python test/hil_campaign_test.py build/native/hil_arduino.exe build/native/hil_idf.exe --controls --replay-out build/ess20-controls
+python test/hil_campaign_test.py build/native/hil_arduino.exe build/native/hil_idf.exe --trials --replay-out build/ess20-trials
+python test/hil_campaign_test.py build/native/hil_arduino.exe build/native/hil_idf.exe --limits --replay-out build/ess20-limits
+python test/hil_campaign_test.py build/native/hil_arduino.exe build/native/hil_idf.exe --comparisons --replay-out build/ess20-comparisons
 python test/hil_campaign_test.py build/native/hil_arduino.exe build/native/hil_idf.exe --k1 --replay-out build/ess20-long
 ```
 
@@ -60,6 +69,15 @@ and labelled synthetic minimum and activation evidence. These test
 inputs cannot establish an rpm limit or activation on the actual bench.
 P4, P6 and P7 are synthetic controls only. Physical retrigger is refused.
 The ordinary starting speed at 0x0020 has its own setter and inverse.
+W0c requires W0b earlier in the selection. L1, PV6 and the active target
+pair each run separately after the initial checks. S4 mode 1 runs alone
+with `prior_l1` pointing to the closed L1 campaign directory for the same
+source, fixture and image. The three prior trials are checked again.
+Use `--limits` to reproduce that admission and its failure controls.
+The comparison selection covers H methods and choices, output timing,
+input starts, L7, signed PT, velocity, tuning and an alarm trial.
+WB16 G1 is refused because the host and firmware require incompatible
+motion words for alarm clear. WB19 G1 remains a separate group trial.
 
 Supply `relay_used` with integer totals for `relay1` and `relay2` at
 least 120 and 500. The smoke adapter requires one velocity trial in
@@ -69,7 +87,9 @@ credit. Select `ESS/workload/K1` last after smoke. Provide one gzip
 JSONL tape per expanded `ESS/wb20/NAME` in the plan. Each starts with
 the four identity fields and contains timed TX/RX exchanges. All 14
 segments need at least 2,100 active seconds each. PT runs last so its
-relay use carries into the next selection's input totals.
+relay use carries into the next selection's input totals. Preparation
+reserves the maximum PT relay count allowed by the interval and duration.
+Use the measured totals in the report for the next selection.
 
 Select `ESS/workload/K2/standard` and `ESS/workload/K2/extended` after
 smoke. K2 uses the stress client's typed request and reply stream with

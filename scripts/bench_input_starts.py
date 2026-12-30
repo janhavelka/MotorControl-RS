@@ -723,6 +723,11 @@ def enter_state(live, name, *, verify_only=False):
     live.record["input_agreement"] = records.check_input_agreement(live.console, timeout_s=live.timeout)
     live.current = name
     line = line_check(live, name)
+    if any(w["drive"] == OWNER and w["key"] == "drive.position-mode" for w in done):
+        proof = live.snapshots.get("position_relation")
+        if proof and proof.get("receipt"):
+            proof.setdefault("before_mode_change", []).append(proof.pop("receipt"))
+            proof.pop("attempt", None)
     if guard:
         if live.record["input_agreement"].get("verdict") != "PASS":
             raise probe.BenchError("input agreement failed for " + name)

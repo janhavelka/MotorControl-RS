@@ -768,9 +768,24 @@ def move_m(live, rpm=M_RPM, *, watch_brake_s=None, before_return=None, allow_err
     return trial
 
 
+def reserve_edges(live):
+    """Keep the previous view and clear the controller ring between completed watches."""
+    view = live.view()
+    if view["input"]["edges"] < 24:
+        return
+    if (view["input"]["overwritten"] or any(o["active"] for o in view["outputs"])):
+        raise probe.BenchError("cannot reserve tuning edges after loss or with an active output")
+    clear = live.checked("bench", host_args=("clear",))
+    if clear["input"]["edges"] or clear["input"]["overwritten"]:
+        raise probe.BenchError("tuning edge clear unconfirmed")
+    live.views.append(clear)
+
+
 def moves(live, count, y0, rpm=M_RPM, brake=False, *, allow_err5=False):
     out = []
     for _ in range(count):
+        if y0 is not None and getattr(live, "expected_profile", None) is not None:
+            reserve_edges(live)
         delay = lock_delay_ms(live) if brake else None
         watch = delay / 1000.0 + BRAKE_WATCH_S if brake else None
         t = move_m(live, rpm, watch_brake_s=watch, allow_err5=allow_err5)
@@ -1459,6 +1474,7 @@ def plan(args, baseline, facts_):
              for c in args.cases]
     commands = ["control read A; tuning filters|current-loop|la|collision read A (session pins can predate these reads)",
                 "tuning candidates reset",
+                "between Y0 trials retain the view and bench clear at 24 edges before the next watch",
                 "per candidate: tuning candidates check GROUP FIELD BASELINE A (restore proof, no frame); the setter "
                 "(control set / tuning GROUP set) with its fresh reads and facts; M x5; the setter back to the "
                 "baseline word; read back; M x2",

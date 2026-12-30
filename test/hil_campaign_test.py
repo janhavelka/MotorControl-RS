@@ -222,7 +222,7 @@ def contaminated(root, selection):
     return runner.artifact(root / "contaminated/campaign.json")
 
 
-def campaign(root, framework, executable, controls=False, k1=False, trials=False, limit_trials=False):
+def campaign(root, framework, executable, controls=False, k1=False, trials=False, limit_trials=False, comparisons=False):
     root.mkdir()
     image = runner.artifact(executable)
     commit = runner.source_inputs()["commit"]
@@ -238,13 +238,18 @@ def campaign(root, framework, executable, controls=False, k1=False, trials=False
                  "ESS/wb07/R2a", "ESS/wb09/A1", "ESS/wb09/A2", "ESS/wb09/A7", "ESS/wb09/I1",
                  "ESS/wb11/S1", "ESS/wb11/S2", "ESS/wb11/S4", "ESS/wb14/V1", "ESS/wb15/T9",
                  "ESS/wb15/T7", "ESS/wb15/T8"]
+    if comparisons:
+        cases = [*CASES[:11], "ESS/wb06/O7h", "ESS/wb07/S3", "ESS/wb09/A6", "ESS/wb09/A11", "ESS/wb11/L7",
+                 "ESS/wb12/H0", "ESS/wb12/H4/methods-24", "ESS/wb12/H8/choices-3", "ESS/wb12/H9/choices-2",
+                 "ESS/wb12/H13", "ESS/wb13+21/W0b", "ESS/wb13+21/W0c", "ESS/wb13+21/B1", "ESS/wb13+21/P8",
+                 "ESS/wb14/G2", "ESS/wb14/C4", "ESS/wb15/B", "ESS/wb15/T1", "ESS/wb16/A5"]
     selected = cases
     if k1:
         selected = [*CASES[:11], "ESS/workload/smoke", runner.hil_soak.CAMPAIGN]
         cases = [*selected[:-1], *runner.hil_soak.SEGMENTS]
     selection = dict(fixture="sim-ess", framework=framework, image=image["path"], cases=selected,
                      tapes={}, relations={})
-    if not (trials or limit_trials):
+    if not (trials or limit_trials or comparisons):
         selection["relay_used"] = RELAYS
     capture = root / "capture"
     capture.mkdir()
@@ -274,9 +279,9 @@ def campaign(root, framework, executable, controls=False, k1=False, trials=False
             selection["relations"][key] = hil_device.relations((1,))
         if key == "ESS/wb14/V1":
             selection["relations"][key] = hil_device.relations((1,))
-        if key in ("ESS/wb06/O5", "ESS/wb15/T7", "ESS/wb15/T8"):
+        if key in ("ESS/wb06/O5", "ESS/wb06/O7h", "ESS/wb15/T7", "ESS/wb15/T8", "ESS/wb15/B", "ESS/wb15/T1"):
             selection["relations"][key] = hil_device.relations((4,))
-        if key == "ESS/wb11/S2":
+        if key in ("ESS/wb11/S2", "ESS/wb12/H13"):
             selection["relations"][key] = hil_device.relations((4,))
             selection["relations"][key][0]["config"]["soft_limit_enable"] = 1
         if key in ("ESS/wb07/S1", "ESS/wb07/R2a"):
@@ -340,7 +345,7 @@ def campaign(root, framework, executable, controls=False, k1=False, trials=False
     print(framework, len(steps), "steps passed, D1 loss retained")
     if limit_trials:
         limits(root, framework, image, commit, selection)
-    elif not (controls or k1 or trials):
+    elif not (controls or k1 or trials or comparisons):
         first_contact(root, framework, executable)
 
 
@@ -353,6 +358,7 @@ def main():
     mode.add_argument("--controls", action="store_true", help="run all fourteen one-case wired controls")
     mode.add_argument("--trials", action="store_true", help="run I/O, JOG, PV and PT comparisons")
     mode.add_argument("--limits", action="store_true", help="run selected starts, L1 and both S4 modes")
+    mode.add_argument("--comparisons", action="store_true", help="exercise switch, PT, velocity, alarm and tuning trials")
     mode.add_argument("--k1", action="store_true", help="record and replay fourteen full K1 segments per image")
     args = parser.parse_args()
     with ExitStack() as stack:
@@ -368,11 +374,13 @@ def main():
         else:
             root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         for framework in runner.FRAMEWORKS:
-            campaign(root / framework, framework, getattr(args, framework), args.controls, args.k1, args.trials, args.limits)
-            if not args.replay_out and not args.controls and not args.k1 and not args.trials and not args.limits:
+            campaign(root / framework, framework, getattr(args, framework), args.controls, args.k1, args.trials,
+                     args.limits, args.comparisons)
+            if not any((args.replay_out, args.controls, args.k1, args.trials, args.limits, args.comparisons)):
                 campaign(root / (framework + "-controls"), framework, getattr(args, framework), True)
                 campaign(root / (framework + "-trials"), framework, getattr(args, framework), trials=True)
                 campaign(root / (framework + "-limits"), framework, getattr(args, framework), limit_trials=True)
+                campaign(root / (framework + "-comparisons"), framework, getattr(args, framework), comparisons=True)
         denied.assert_not_called()
 
 

@@ -628,6 +628,12 @@ def _home(live, method, unobserved_ok=False):
                         'started_us': terminal.get('started_us'), 'outcome': terminal.get('outcome')})
     if not terminal.get('ok') and not (unobserved_ok and terminal.get('outcome') == 'observation_limit'):
         raise probe.BenchError('home %d did not complete: %s' % (method, terminal.get('outcome')))
+    # Home staging revokes the previous position qualification. Preserve the
+    # receipt and original profile. The next move needs a new checked install.
+    proof = live.snapshots.get('position_relation')
+    if proof and proof.get('receipt'):
+        proof.setdefault('before_home', []).append(proof.pop('receipt'))
+        proof.pop('attempt', None)
     return terminal
 
 

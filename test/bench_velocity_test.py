@@ -335,7 +335,7 @@ class VerdictTest(unittest.TestCase):
 
         def detail(change):
             return {"cases": {"PV3n": {"trials": [{
-                "on_us": on, "stop_sent": {"at_s": 2.0}, "settle": {},
+                "on_us": on, "stop_sent": {"at_s": 2.0}, "settle": {"moving": False},
                 "result": {"outcome": "attributed", "completion": "velocity_stopped", "position_change": change},
                 "timeline": [{"change": change, "reply_us": on + 700_000}]}]}}}
 
@@ -349,6 +349,11 @@ class VerdictTest(unittest.TestCase):
             run = Run()
             vel.case_verdicts(run, "PV3n", detail(change), None)
             self.assertEqual(run.verdicts, [want], change)
+        missing = detail(-300)
+        missing["cases"]["PV3n"]["trials"][0]["settle"] = {}
+        run = Run()
+        vel.case_verdicts(run, "PV3n", missing, None)
+        self.assertEqual(run.verdicts, ["FAIL"])
 
     def test_abort_rules(self):
         self.assertIn("alarm", vel.abort_problem({"alarm": 5}))

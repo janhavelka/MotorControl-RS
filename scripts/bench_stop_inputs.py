@@ -383,18 +383,18 @@ class Live:
         return v
 
 
-def wait_running(live, accepted, delay_s, address=OWNER, limit_s=0.5):
+def wait_running(live, accepted, delay_s, address=OWNER, limit_s=0.5, *, consecutive=1):
     """Sample until ``delay_s`` after acceptance and until one sample reports
     RUNNING (the witness before the stimulus), at most ``limit_s`` longer. A
     speed word alone is not enough: a read state's feedback step can follow
     the start write while its motion step preceded it."""
-    seen = False
+    seen = 0
     while True:
         elapsed = time.monotonic() - accepted
         s = live.state(address)
-        seen = seen or bool(s and running(s))
-        if elapsed >= delay_s and (seen or elapsed >= delay_s + limit_s):
-            return seen
+        seen = seen + 1 if s and running(s) else 0
+        if elapsed >= delay_s and (seen >= consecutive or elapsed >= delay_s + limit_s):
+            return seen >= consecutive
 
 
 def write_setting(live, address, key, value):
@@ -631,7 +631,9 @@ def velocity_trial(live, function, rpm, duration_ms, hold_ms, delay_s):
         return trial
     accepted = time.monotonic()
     first = len(live.samples)
-    wait_running(live, accepted, delay_s)
+    # The first request can overlap the start reply. Require a later witness.
+    if not wait_running(live, accepted, delay_s, consecutive=2):
+        raise probe.BenchError("no separate RUNNING witness before velocity stop stimulus")
     on, off = pulse(live, hold_ms, [named(OWNER, function, handle.operation_id, pre)])
     trial.update(on_us=on, operation_id=handle.operation_id)
     observe(live, [OWNER], hold_ms / 1000.0 + POST_RELEASE_S)

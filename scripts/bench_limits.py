@@ -335,7 +335,7 @@ def velocity_trial(live, limit, rpm, hold_ms):
         return trial
     accepted = time.monotonic()
     first = len(live.samples)
-    if not stop.wait_running(live, accepted, 0.0):
+    if not stop.wait_running(live, accepted, 0.0, consecutive=2):
         raise probe.BenchError("no RUNNING witness before velocity limit stimulus")
     trial["operation_id"] = handle.operation_id
     try:

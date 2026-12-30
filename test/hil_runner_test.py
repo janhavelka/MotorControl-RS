@@ -1,6 +1,7 @@
 """Rehearse the public HIL entry point through checked synthetic console bytes."""
 import copy
 import errno
+import io
 import json
 from pathlib import Path
 import sys
@@ -272,6 +273,51 @@ class CampaignTest(unittest.TestCase):
             rows["2"][1][field] += 1
             with self.assertRaises(rehearsal.probe.BenchError):
                 rehearsal.hil_soak.ending_states(dict(standstill=rows))
+        for invalid in ([True, 0], [65536, 0], [0], [0, -1]):
+            rows = copy.deepcopy(samples)
+            for sample in rows["2"]:
+                sample["position_words"] = invalid
+            with self.assertRaises(rehearsal.probe.BenchError):
+                rehearsal.hil_soak.ending_states(dict(standstill=rows))
+
+    def test_signed_sequence_and_pt_relay_reservation(self):
+        key = "ESS/wb13+21/W0c"
+        with self.assertRaisesRegex(ValueError, "preceding W0b"):
+            rehearsal.prepare(self.selection("sim-ess", [key]), self.inventory)
+        route = rehearsal.ROUTES["ESS/wb20/pt_trigger"]
+        soak = rehearsal.hil_soak
+        relays = dict(rehearsal.RELAY_FLOOR)
+        relay = soak.soak.PT_RELAY
+        reserve = soak.relay_reserve("pt_trigger", False)[relay]
+        self.assertGreater(reserve, soak.relay_reserve("pt_trigger", True)[relay])
+        relays[relay] = rehearsal.stress.RELAY_BUDGET - reserve + 1
+        self.assertTrue(rehearsal.stress.plan_check(soak.soak.plan_steps([route.case]), relays, {relay: reserve}))
+
+    def test_record_grade_failure_overrides_zero_nested_exit(self):
+        step = dict(id="ESS/wb19/D1", record="record")
+        for code in (1, 2):
+            result = dict(nested_exit=0, record_check_exit=code)
+            row = {}
+            with patch.object(rehearsal, "run_recorded_case", return_value=result), self.assertRaisesRegex(
+                    rehearsal.probe.BenchError, "record check failed"):
+                rehearsal.run_step(step, None, self.root, 1, dict(image={}, source=dict(commit="")), row)
+            self.assertEqual(row["result"], result)
+
+    def test_unexpected_motion_uses_addressed_stop_and_halts(self):
+        tape = exchanges("ESS/stop-check/1")
+        moving = json.loads(tape[3]["rx"][1])
+        stopped = json.loads(tape[5]["rx"][1])
+        moving["state_blocks"][0].update(running=True, raw_motion=4)
+        for confirmed in (False, True):
+            console = Mock()
+            console.command.return_value = stopped if confirmed else {}
+            def observe(*args, on_sample, **kwargs):
+                for i in ((3, 5) if not console.command.called else (7, 9)):
+                    on_sample(moving if i == 3 else json.loads(tape[i]["rx"][1]))
+            with patch.object(rehearsal.probe, "observe_stopped", side_effect=observe), self.assertRaisesRegex(
+                    rehearsal.probe.BenchError, "addressed stop " + ("confirmed" if confirmed else "unconfirmed")):
+                rehearsal.checked_standstill(console, 1, 3, stop_on_motion=True)
+            console.command.assert_called_once_with("stop", stop_policy="fast", address=1, timeout_s=3)
 
     def test_profile_authorization(self):
         selection = self.selection("sim-lc57bk", ["LC57BK/12A/Q1"])
@@ -370,6 +416,10 @@ class CampaignTest(unittest.TestCase):
         plan = self.root / "plan.json"
         out = self.root / "run"
         self.assertEqual(hil.main(["--prepare", str(selection), "--out", str(plan)]), 0)
+        with patch("sys.stdout", new_callable=io.StringIO) as display:
+            self.assertEqual(hil.main(["--describe", str(plan)]), 0)
+            self.assertIn("TL57/12/3", display.getvalue())
+            self.assertIn("Omitted cases", display.getvalue())
         self.assertEqual(hil.main(["--rehearse", str(plan), "--out", str(out)]), 0)
 
     def test_return_binding_change_refuses_before_next_stop(self):

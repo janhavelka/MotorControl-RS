@@ -1730,7 +1730,7 @@ def case_verdicts(run, cid, detail, error):
             out["raise"].get("reason"), out["jog61"].get("reason"), pin3.get("refused"), ons), ev)
         t = (out["r6"].get("trials") or [{}])[0]
         r = t.get("result") or {}
-        ok = jog_verdict(t, 1)[0] == "PASS" and stopped_before_stop(t)
+        ok = deadman_pv_passed(t, r, 30)
         run.verdict(cid, "drive-reported", "PASS" if ok else "FAIL", "R6: %s; outcome %s completion %s change %s; prepared stop %s" % (
             t.get("refused") or "armed", r.get("outcome"), r.get("completion"), r.get("position_change"),
             (t.get("stop_sent") or {}).get("at_s")), ev)
@@ -1781,15 +1781,10 @@ def case_verdicts(run, cid, detail, error):
                 None if standstill is None else round((t["stop_due_us"] / 1e6) - standstill, 3))
         else:
             r = t.get("result") or {}
-            observed = r.get("outcome") == "attributed" or (
-                kind == "deadman-pv" and witnessed_lapse(t, r, case.get("rpm", 30)))
-            ok = (not t.get("refused") and observed and
-                  r.get("completion") == "velocity_stopped" and not (t.get("settle") or {}).get("moving"))
-            ok = ok and (deadman_before_width(t) if kind == "deadman-jog" else stopped_before_stop(t))
-            if kind == "deadman-pv":  # The run moves in the stored speed's direction (PV3n: negative).
-                ok = ok and (r.get("position_change") or 0) * case.get("rpm", 30) > 0
+            if kind == "deadman-pv":
+                ok = deadman_pv_passed(t, r, case.get("rpm", 30))
             else:
-                ok = ok and (r.get("position_change") or 0) > 0
+                ok = jog_verdict(t, 1)[0] == "PASS" and deadman_before_width(t)
             note = "%s; outcome %s completion %s change %s; lapse at %s s; prepared stop %s" % (
                 t.get("refused") or "armed", r.get("outcome"), r.get("completion"), r.get("position_change"),
                 (t.get("lapse") or {}).get("lapse_at_s"), (t.get("stop_sent") or {}).get("at_s"))
@@ -1906,6 +1901,14 @@ def deadman_before_width(trial) -> bool:
     end = last_change_time(trial)
     return bool(on and width and r.get("completion") == "velocity_stopped" and off >= on + width * 1000 - 5000 and
                 end is not None and end < on / 1e6 + width / 1000.0)
+
+
+def deadman_pv_passed(trial, result, rpm):
+    return (not trial.get("refused") and result.get("completion") == "velocity_stopped"
+            and (result.get("position_change") or 0) * rpm > 0
+            and (trial.get("settle") or {}).get("moving") is False
+            and (result.get("outcome") == "attributed" or witnessed_lapse(trial, result, rpm))
+            and stopped_before_stop(trial))
 
 
 def witnessed_lapse(trial, result, rpm):

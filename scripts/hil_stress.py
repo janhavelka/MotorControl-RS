@@ -105,30 +105,44 @@ def check_health(sample):
     outputs = sample["bench"]
     if (not isinstance(stall, dict) or stall.get("active") is not False
             or type(stall.get("count")) is not int or stall["count"] != 0
+            or "drv" in sample and (drv.get("ok") is not True or drv["busy"] is not False
+                                    or drv["recovery_required"] is not False
+                                    or any(drv[k] != 0 for k in ("pending", "retained", "reserved")))
             or any(type(drv[k]) is not int or drv[k] != 0 for k in (
                 "output_blocked", "output_short_writes", "input_dropped", "stop_evidence_overwritten"))
             or stats.get("ok") is not True or memory.get("ok") is not True or memory.get("valid") is not True
             or any(type(memory[k]) is not int or memory[k] <= 0 for k in ("internal_min", "stack_free_bytes"))
             or any(type(stats[k]) is not int or stats[k] != 0 for k in ("capture_faults", "rx_errors", "timeouts"))
-            or type(stats["max_poll_gap_us"]) is not int or stats["max_poll_gap_us"] < 0
+            or any(type(stats[k]) is not int or stats[k] < 0 for k in ("max_poll_gap_us", "trace_overwritten"))
             or stats["sample_gap_exceeded"] is not False or stats["cache_interrupted"] is not False
             or set(outputs) != {"relay1", "relay2", "mosfet1", "mosfet2"}
             or any(out["active"] is not False for out in outputs.values())):
         raise probe.BenchError("missing or contaminated workload health evidence")
 
 
-def grade_health(root, completed, interval, last=None):
+def grade_health(root, completed, interval, last=None, *, relays=None):
     with (root / "health.jsonl").open("rb") as stream:
         samples = []
         for expected in [*range(interval, completed + 1, interval), completed]:
             sample = line(stream)
-            if sample.pop("cases") != expected:
+            if type(sample["cases"]) is not int or sample.pop("cases") != expected:
                 raise probe.BenchError("missing workload health sample")
             sample.pop("when")
             check_health(sample)
+            if relays is not None:
+                for name in stress.RELAYS:
+                    row = sample["relay_ops"][name]
+                    prior = samples[-1]["relay_ops"][name]["run"] if samples else 0
+                    if (any(type(row[k]) is not int for k in ("before", "run", "total"))
+                            or row["before"] != relays[name]["before"] or row["total"] != row["before"] + row["run"]
+                            or not prior <= row["run"] <= relays[name]["run"]
+                            or row["total"] > stress.RELAY_BUDGET):
+                        raise probe.BenchError("workload relay totals changed or regressed")
             samples.append(sample)
         if stream.read(1) or last is not None and encode(last) != encode(samples[-1]):
             raise probe.BenchError("workload health summary differs from samples")
+        if relays is not None and encode(samples[-1]["relay_ops"]) != encode(relays):
+            raise probe.BenchError("last health sample lacks final relay totals")
     return dict(samples=len(samples), min_stack_bytes=min(s["memory"]["stack_free_bytes"] for s in samples),
                 min_internal_bytes=min(s["memory"]["internal_min"] for s in samples),
                 max_poll_gap_us=max(s["stats"]["max_poll_gap_us"] for s in samples),
@@ -218,6 +232,6 @@ def grade(root, spec, load):
             or any(data["counts"].get(name) != n for name, n in by_case.items())
             or sum(by_case[k] for k in stress.RESET_CASES) != data["counts"].get("reset_interlock", 0)):
         raise probe.BenchError("K2 case or station counts differ")
-    health = grade_health(root, data["completed"], 100, data["health"])
+    health = grade_health(root, data["completed"], 100, data["health"], relays=expected)
     return dict(active_s=active, counts=by_case, per_drive=by_member, peer_reads=data["counts"]["cross_read"],
                 completed=data["completed"], relay_ops=data["relay_ops"], health=health, physical_credit=False)

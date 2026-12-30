@@ -88,6 +88,7 @@ struct FakeBench final : BenchIo::Port {
             if (failOnActive) { view(v); return BenchIo::Result::FAILED; }
         } else if (r.op == BenchIo::Op::OFF) { ++offCalls; off(r.output, BenchIo::OffReason::REQUEST); }
         else if (r.op == BenchIo::Op::OFF_ALL) { ++offCalls; for (uint8_t i = 0; i < BenchIo::OUTPUTS; ++i) off(i, BenchIo::OffReason::REQUEST); }
+        else if (r.op == BenchIo::Op::CLEAR_EDGES && simulatedAux) aux.clear();
         view(v);
         return BenchIo::Result::OK;
     }
@@ -111,7 +112,11 @@ struct Drive {
     unsigned runningReads = 0, starts = 0, repeats = 0, restartIn = 0; ///< repeats: further starts while the input stays active.
     int32_t pending = 0;
     uint64_t serialStart = 0;
-    unsigned homePhase = 0;
+    uint16_t recordRpm = 0;
+    uint64_t silentUntil = 0, homeAt = 0;
+    unsigned homePhase = 0, homeFinal = 0;
+    int homeDirection = 0;
+    bool reversePending = false, seekOrigin = false;
     int32_t serialOrigin = 0;
     bool runForever = false;
     bool ptRepeat = false; ///< repeats restart the PT record while X0 stays active.
@@ -167,6 +172,12 @@ void startPt(Drive& d) {
     const int32_t target = pair(d, static_cast<uint16_t>(0x0060 + 6 * (record - 1)));
     d.pending = d.regs[0x0050] ? target : position(d) + target;
     d.runningReads = 2; ++d.starts; d.lastRecord = record;
+    if (bench.simulatedAux) {
+        d.runningReads = 0;
+        d.serialStart = hardware.time;
+        d.serialOrigin = position(d);
+        d.recordRpm = d.regs[0x0062 + 6 * (record - 1)];
+    }
 }
 // Functions 8-10 and 13 run while their input is active (13 with 0x0051 = 1:
 // until a stop): 9 forward, 10 backward, 8 by the sign of 0x001D, 13 by the
@@ -197,6 +208,8 @@ void edge(uint8_t output) {
         const uint16_t function = d.regs[0x0041 + terminal];
         if (d.present && function == 7) startOn(d);
         if (bench.simulatedAux && d.present && function == 7) {
+            d.runForever = false;
+            d.recordRpm = 0;
             d.runningReads = 0;
             d.serialOrigin = position(d);
             d.serialStart = hardware.time;
@@ -204,6 +217,13 @@ void edge(uint8_t output) {
         const bool towardLimit = (function == 2 && d.pending > d.serialOrigin)
             || (function == 3 && d.pending < d.serialOrigin);
         const bool inputStop = function == 4 || function == 5 || function == 6;
+        if (bench.simulatedAux && d.present && d.runForever) {
+            const auto rpm = static_cast<int16_t>(d.regs[0x001D]);
+            if (inputStop || (function == 2 && rpm > 0) || (function == 3 && rpm < 0)) {
+                d.runForever = false;
+                d.regs[0x000C] = 0;
+            }
+        }
         if (bench.simulatedAux && d.present && (inputStop || towardLimit) && d.serialStart) {
             progressSerialMove(d);
             d.serialStart = 0;
@@ -220,43 +240,84 @@ bool effectiveLevel(const Drive& d, uint8_t t) { return (((bench.inputs() ^ d.re
 void progressSerialMove(Drive& d) {
     if (!d.serialStart) return;
     const int64_t delta = static_cast<int64_t>(d.pending) - d.serialOrigin;
-    const auto travel = (hardware.time - d.serialStart) * d.regs[0x0023] / 60000;
+    const auto rpm = d.recordRpm ? d.recordRpm : d.regs[0x0023];
+    const auto travel = (hardware.time - d.serialStart) * rpm / 60000;
     if (travel >= static_cast<uint64_t>(std::abs(delta))) {
         setPosition(d, d.pending);
         d.serialStart = 0;
         d.regs[0x000C] = 0;
     } else {
         const auto sign = delta < 0 ? -1 : 1;
-        d.regs[0x000C] = static_cast<uint16_t>(sign * d.regs[0x0023]);
+        d.regs[0x000C] = static_cast<uint16_t>(sign * rpm);
         setPosition(d, static_cast<int32_t>(d.serialOrigin + sign * static_cast<int64_t>(travel)));
     }
 }
-uint16_t readWord(Drive& d, uint16_t reg) {
-    if (reg == 7 && d.homePhase) {
-        // Approaching the origin in methods 19 and 24. Follow the simulated X0,
-        // so a missing switch transition cannot produce a home completion.
-        const bool active = effectiveLevel(d, 0);
-        const int rpm = d.homePhase == 1 ? d.regs[0x32] : d.regs[0x33];
-        const int direction = d.homePhase == 2 ? -1 : 1;
-        const auto elapsed = static_cast<int64_t>(hardware.time - d.velocityStart);
-        setPosition(d, static_cast<int32_t>(d.velocityOrigin + elapsed * direction * rpm / 60000));
-        d.regs[0x0C] = static_cast<uint16_t>(direction * rpm);
-        if (active == (direction > 0)) {
-            if (d.homePhase == (d.regs[0x31] == 19 ? 2u : 3u)) {
-                d.homePhase = 0;
-                d.regs[0x0C] = 0;
-                setPosition(d, pair(d, 0x35));
-                return d.regs[7] = 3;
-            }
-            ++d.homePhase;
-            d.velocityOrigin = position(d);
-            d.velocityStart = hardware.time;
+uint16_t finishHome(Drive& d) {
+    d.homePhase = 0;
+    d.regs[0x0C] = 0;
+    const auto offset = pair(d, 0x35);
+    const int32_t actual = position(d);
+    const int32_t coords[] = {offset, 0, -offset, actual, actual + offset, actual - offset};
+    setPosition(d, coords[d.regs[0x30] % 6]);
+    return d.regs[7] = 3;
+}
+
+// Simulated switch levels drive the search. No contact or index measurement.
+uint16_t searchHome(Drive& d) {
+    const int method = d.regs[0x31];
+    const int family = method > 16 ? method - 16 : method;
+    const int rpm = d.homePhase == 1 || d.seekOrigin ? d.regs[0x32] : d.regs[0x33];
+    const auto elapsed = static_cast<int64_t>(hardware.time - d.velocityStart);
+    const auto travel = elapsed * rpm / 60000;
+    setPosition(d, static_cast<int32_t>(d.velocityOrigin + travel * d.homeDirection));
+    d.regs[0x0C] = static_cast<uint16_t>(d.homeDirection * rpm);
+    if (method == 33 || method == 34) return travel >= 250 ? finishHome(d) : 4;
+    if (d.reversePending) {
+        // Coast inside the switch window before reversing. This keeps both
+        // directions observable even with the owner's asynchronous polls.
+        if (travel < 160) return 4;
+        d.reversePending = false;
+        ++d.homePhase;
+        d.homeDirection *= -1;
+    } else {
+        const bool limit = family <= 2;
+        const bool contact = effectiveLevel(d, limit ? (family == 1 ? 2 : 1) : 0);
+        const bool atLimit = effectiveLevel(d, d.homeDirection > 0 ? 1 : 2);
+        if (!limit && atLimit && family < 7) {
+            d.homePhase = 0;
+            d.regs[0x0C] = 0;
+            return 0;
         }
-        return 4;
+        if (!limit && atLimit && d.homePhase == 1) {
+            // A search that started beyond the origin must return to it.
+            d.homeFinal = family == 9 || family == 13 ? 5 : family == 7 || family == 11 ? 3 : 4;
+            d.seekOrigin = true;
+            d.homePhase = 2;
+            d.reversePending = true;
+        } else {
+            if (contact != (d.homePhase % 2 == 1)) return 4;
+            d.seekOrigin = false;
+            if (d.homePhase >= d.homeFinal) return finishHome(d);
+            d.reversePending = true;
+        }
     }
+    d.velocityOrigin = position(d);
+    d.velocityStart = hardware.time;
+    return 4;
+}
+uint16_t readWord(Drive& d, uint16_t reg) {
+    if (reg == 7 && d.homePhase) return searchHome(d);
     if (reg == 7 && d.serialStart) {
         progressSerialMove(d);
-        if (d.serialStart) return 4;
+        if (d.recordRpm && d.regs[0x44] == 5 && effectiveLevel(d, 3)) {
+            d.serialStart = 0;
+            d.regs[0x0C] = 0;
+        }
+        if (d.serialStart) return 4 | (d.regs[7] & 2);
+    }
+    if (bench.simulatedAux && reg == 7 && d.runForever && d.regs[0x44] == 5 && effectiveLevel(d, 3)) {
+        d.runForever = false;
+        d.regs[0x0C] = 0;
     }
     if (bench.simulatedAux && reg == 7) {
         for (uint8_t t = 0; t < 4; ++t)
@@ -326,8 +387,22 @@ void writeWord(Drive& d, uint16_t reg, uint16_t value) {
     if (reg >= 0x140) return;
     d.regs[reg] = value;
 #if MOTORCONTROLRS_LOAD_FIXTURE
-    if (reg == 0x0027 && value == 16 && (d.regs[0x31] == 19 || d.regs[0x31] == 24)) {
+    if (reg == 0x0027 && value == 16 && d.regs[0x31] != 35) {
+        const int method = d.regs[0x31];
+        const int family = method > 16 ? method - 16 : method;
         d.homePhase = 1;
+        d.seekOrigin = false;
+        d.homeFinal = family == 4 || family == 6 || family == 10 || family == 14 ? 1 :
+                      (family == 8 || family == 12 ? 3 : 2);
+        d.reversePending = false;
+        d.homeDirection = family == 1 || family == 5 || family == 6 || (family >= 11 && family <= 14)
+            || method == 33 ? -1 : 1;
+        if (method <= 30 && effectiveLevel(d, family <= 2 ? (family == 1 ? 2 : 1) : 0)) {
+            if (family < 9 || family == 11 || family == 12) d.homeDirection *= -1;
+            d.homePhase = 2;
+            d.homeFinal = family == 4 || family == 6 || family == 8 || family == 9 ||
+                          family == 12 || family == 13 ? 3 : 2;
+        }
         d.velocityOrigin = position(d);
         d.velocityStart = hardware.time;
         d.regs[7] = 0;
@@ -336,7 +411,10 @@ void writeWord(Drive& d, uint16_t reg, uint16_t value) {
     // exercised here have a simulated final coordinate.
     if (reg == 0x0027 && value == 16 && d.regs[0x0031] == 35 &&
         (d.regs[0x0030] == 6 || d.regs[0x0030] == 7)) {
-        d.regs[7] = 3;
+        if (d.regs[7] & 2) {
+            d.homeAt = hardware.time + 13000;
+            d.regs[7] = 1;
+        } else d.regs[7] = 3;
         setPosition(d, d.regs[0x0030] == 6 ? pair(d, 0x0035) : 0);
     }
     if (reg == 0x0027 && value == 2) {
@@ -346,6 +424,7 @@ void writeWord(Drive& d, uint16_t reg, uint16_t value) {
         d.regs[0x000C] = d.regs[0x001D];
     }
     if (reg == 0x0027 && (value & 1)) {
+        d.recordRpm = 0;
         d.regs[7] |= 1;
         d.serialOrigin = position(d);
         d.pending = pair(d, 0x0024) + ((value & 4) ? 0 : d.serialOrigin);
@@ -357,6 +436,22 @@ void writeWord(Drive& d, uint16_t reg, uint16_t value) {
         d.serialStart = 0;
     }
     if (reg == 0x002D && (value == 17 || value == 18)) d.regs[0x0007] = value == 17 ? 16 : 1;
+    // Inject the alarm and short no-reply interval for the two threshold
+    // stimuli. This models the harness observations, not the motor dynamics.
+    const bool alarmTrial = d.regs[0x010A] == 1 && (value == 2 || (value & 1 && d.regs[0x23] == 60));
+    if (reg == 0x0027 && (alarmTrial || (value & 1 && d.regs[0x010A] == 8))) {
+        d.regs[6] = 5;
+        d.regs[7] = 24;
+        d.regs[0x0C] = 0;
+        d.serialStart = 0;
+        d.runForever = false;
+        if (d.regs[0x010A] == 1) d.silentUntil = hardware.time + 1300000;
+    }
+    if (reg == 0x0027 && (value & 0x0300) && d.regs[6] == 5) d.regs[7] = 24;
+    if (reg == 0x002D && value == 33 && d.regs[6] == 5) {
+        d.regs[6] = 0;
+        d.regs[7] = 1;
+    }
 #endif
     if (reg == 0x0027 && (value & 0x0300)) { d.runningReads = 0; d.runForever = false; d.velocityRun = false; d.regs[0x000C] = 0; } // Stop.
 }
@@ -392,6 +487,7 @@ void serveBus() {
     const auto found = drives.find(frame[0]);
     if (found == drives.end() || !found->second.present) return;
     auto& d = found->second;
+    if (hardware.time < d.silentUntil) return;
     const uint16_t first = word(frame, 2);
     std::vector<uint8_t> reply;
     if (frame[1] == 3) {
@@ -422,17 +518,24 @@ void step(uint32_t us = 20) {
     serviceApplication();
     serveBus();
     if (bench.simulatedAux) {
+        for (auto& entry : drives) {
+            auto& member = entry.second;
+            if (member.homeAt && hardware.time >= member.homeAt) {
+                member.homeAt = 0;
+                member.regs[7] = 3;
+            }
+        }
         auto& d = drives.at(4);
         const auto function = d.regs[0x004C];
         // The fake bus sees a serial start when the first TX byte is queued.
         // Allow 5 ms for the frame and simulated output response before Y0.
         const bool running = d.runningReads || (d.serialStart && hardware.time - d.serialStart >= 5000)
-            || d.runForever || d.velocityRun;
-        const bool signal = (function == 2 && running) || (function == 3 && (d.regs[7] & 2))
+            || d.runForever || d.velocityRun || d.homePhase;
+        const bool signal = (function == 1 && d.regs[6]) || (function == 2 && running) || (function == 3 && (d.regs[7] & 2))
             || (function == 4 && !running && (d.regs[7] & 1)) || (function == 5 && !(d.regs[7] & 16))
             || (function == 9 && (d.regs[0x004F] & 1));
         const bool asserted = signal != ((d.regs[0x004B] & 1) != 0);
-        if (function == 0 || (function >= 2 && function <= 5) || function == 9) {
+        if (function <= 5 || function == 9) {
             d.regs[9] = static_cast<uint16_t>((d.regs[9] & ~1u) | (asserted ? 1u : 0u));
             if (bench.auxActive == asserted) {
                 bench.auxActive = !asserted;
