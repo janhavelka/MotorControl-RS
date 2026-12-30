@@ -226,6 +226,17 @@ with all three verified trials. The K2 comparisons remain excluded on
 the current bench because the stress client cannot reinstall the
 drive 4 qualification. Keep each Lichuan read branch separate.
 
+Check the sum of the step `relay_reserve` values against the remaining
+10,000 operations per relay. The runner reserves H01's two relay outputs,
+the limit pulses, M01's three mapping phases, F04 delay trials and the
+wired PT workload separately.
+It caps a PT or velocity selector step at 64 ON attempts per relay and
+switch emulation at 64 per planned trial per relay. Review the expanded
+choices and offsets. These caps include renewals. A request over the cap
+fails before transmission. OFF and stop remain available. Carry the
+recorded `relay_attempts` forward, including uncertain requests. After
+an interruption retain the full reservation until reconciled.
+
 ```text
 python scripts/hil.py --prepare-fixture REQUEST.json --out PLAN.json
 ```

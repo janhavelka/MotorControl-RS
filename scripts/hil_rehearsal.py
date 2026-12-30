@@ -904,7 +904,12 @@ def make_plan(selection, inventory, *, admission=None):
         for step in steps:
             step.pop("tape")
             step.update(fixture_step=True, cleanup=["release retained result", "verify cleanup", "close port"])
-    return {**plan, "plan_sha256": hashlib.sha256(encoded(plan)).hexdigest()}, tapes
+        return plan, tapes  # Fixture admission adds relay bounds before sealing.
+    return seal_plan(plan), tapes
+
+
+def seal_plan(plan):
+    return {**plan, "plan_sha256": hashlib.sha256(encoded(plan)).hexdigest()}
 
 
 def prepare(selection, inventory):
@@ -1197,6 +1202,8 @@ def execute(plan, out, inventory):
 
 def run_campaign(plan, out, tapes):
     """Run validated steps in order, preserving the first failure and every unreached step."""
+    if not plan["steps"] or len(tapes) != len(plan["steps"]):
+        raise ValueError("one transport required for every planned step")
     prefix = "fixture" if plan["mode"] == "fixture" else "rehearsal"
     marker = out / f"{prefix}-open.json"
     closed = out / f"{prefix}-closed.json"
@@ -1216,6 +1223,8 @@ def run_campaign(plan, out, tapes):
         for index, (step, tape, row) in enumerate(zip(plan["steps"], tapes, rows), 1):
             progress = out / f"{index:03d}.started.json"
             row["verdict"] = "FAIL"
+            if prefix == "fixture" and hasattr(tape, "relay_attempts"):
+                row["relay_attempts"] = tape.relay_attempts
             try:
                 row.pop("reason")
                 write_new(progress, {"step_id": step["step_id"], "plan_sha256": plan["plan_sha256"]})

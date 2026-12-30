@@ -143,6 +143,10 @@ class CampaignTest(unittest.TestCase):
                              self.inventory["profiles"]["ESS"]["historical_evidence"][framework]["variant_count"])
             self.assertEqual({row["verdict"] for row in maps["matrix"]["rows"]}, {"NOT_RUN"})
             self.assertTrue(any(row["historical"] for row in maps["matrix"]["rows"]))
+            # The saved key order must reproduce the published rows exactly.
+            saved = rehearsal.decode(rehearsal.encoded(maps))
+            self.assertEqual(list(saved["expected"]["variants"]),
+                             [row["variant"] for row in saved["matrix"]["rows"]])
 
     def test_fixture_plan_is_separate_locked_and_exclusive(self):
         fixture = hil.hil_fixture
@@ -166,6 +170,20 @@ class CampaignTest(unittest.TestCase):
                 patch.object(rehearsal.records, "DEFAULT_RUN_ROOT", self.root):
             plan = fixture.prepare(request, self.inventory)
             self.assertTrue(all("tape" not in step for step in plan["steps"]))
+            timing = [*cases, *(f"ESS/standstill/{a}" for a in (1, 2, 4)),
+                      "ESS/wb19/D1", "ESS/wb04/H06", *(f"ESS/stop-check/{a}" for a in (1, 2, 4)),
+                      "ESS/wb05/F04"]
+            limited = dict(facts, cases=timing, gate="G2", relay_used={"relay1": 120, "relay2": 9999})
+            declaration.write_bytes(rehearsal.encoded(limited))
+            with self.assertRaisesRegex(ValueError, "relay2"):
+                fixture.prepare(dict(request, selection=dict(selection, cases=timing)), self.inventory)
+            limited["relay_used"]["relay2"] = 9980
+            declaration.write_bytes(rehearsal.encoded(limited))
+            fit = fixture.prepare(dict(request, selection=dict(selection, cases=timing)), self.inventory)
+            self.assertEqual(fit["steps"][-1]["relay_reserve"], {"relay2": 20})
+            with self.assertRaisesRegex(ValueError, "one transport"):
+                rehearsal.run_campaign(fit, out, [])
+            declaration.write_bytes(rehearsal.encoded(facts))
             with self.assertRaises(ValueError):
                 rehearsal.validate_plan(plan, self.inventory)
             with self.assertRaisesRegex(ValueError, "locked"):
@@ -200,6 +218,27 @@ class CampaignTest(unittest.TestCase):
                 declaration.write_bytes(rehearsal.encoded(dict(facts, abort="different")))
                 with self.assertRaisesRegex(ValueError, "inputs changed"):
                     fixture.execute(plan, out, ready, plan["plan_sha256"])
+
+    def test_fixture_counts_uncertain_relay_attempt_but_allows_off_and_stop(self):
+        fixture = hil.hil_fixture
+        connection = fixture.Connection({}, {"relay2": 1})
+        connection.port = Mock()
+        connection.port.write.side_effect = [OSError("lost"), 20, 15]
+        with self.assertRaises(OSError):
+            connection.write(b"@7 bench on relay2 3000\n")
+        for relay in ("relay1", "relay2"):
+            with self.assertRaisesRegex(rehearsal.probe.BenchError, "exhausted"):
+                connection.write(f"@8 bench on {relay} 3000\n".encode())
+        self.assertEqual(connection.relay_attempts, dict(relay1=0, relay2=1))
+        connection.write(b"@9 bench off relay2\n")
+        connection.write(b"@10 stop fast 4\n")
+        self.assertEqual(connection.port.write.call_count, 3)
+        self.assertEqual(fixture.relay_reserve(dict(id="ESS/wb11/L1")), {"relay2": 3})
+        for case, expected in (("H01", {"relay1": 1, "relay2": 1}), ("H08", {})):
+            key = "ESS/wb04/" + case
+            step = rehearsal.nested_plan(rehearsal.ROUTES[key], rehearsal.artifact(self.image),
+                                         "a" * 40, None, run_date="2026-12-30")
+            self.assertEqual(fixture.relay_reserve(dict(step, id=key)), expected)
 
     def test_candidate_rejects_stale_verifier_and_changed_artifacts(self):
         candidate = hil.hil_candidate

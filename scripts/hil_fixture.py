@@ -29,6 +29,42 @@ def checked_file(name):
     return item
 
 
+def relay_reserve(step):
+    """Bound ON attempts, including renewals, across one reviewed step."""
+    route = runner.ROUTES[step["id"]]
+    if route.owner == "soak":
+        return step["relay_reserve"]
+    if route.procedure == "input-map":
+        outputs = step["procedure_plan"]["bounds"]["outputs"]
+        return {name: outputs.count(name) for name in runner.stress.RELAYS if name in outputs}
+    if route.procedure == "limits":
+        spec = runner.scenarios.bench_lim.CASES[route.case]
+        counts = {}
+        for side, _ in spec["trials"]:
+            relay = runner.scenarios.bench_lim.LIMITS[side]["output"]
+            counts[relay] = counts.get(relay, 0) + spec["runs"]
+        return counts
+    if route.procedure == "input-timing":
+        bounds = step["procedure_plan"]["bounds"]
+        return {"relay2": bounds["delay_trials"]} if bounds["compare_relay"] else {}
+    if route.procedure == "status-mapping" and route.case == "M01":
+        return dict.fromkeys(runner.stress.RELAYS, 3)  # Normal, inverted, PIN.
+    if route.procedure == "switch":
+        spec = runner.scenarios.bench_sw.CASES[route.case]
+        auxiliary = step["procedure_plan"]["bounds"]["auxiliary_trials"].get(route.case)
+        if auxiliary:
+            trials = len(auxiliary["choices"]) * len(auxiliary["offsets"])
+        else:
+            methods = 1 if "--methods" in route.options else len(spec["methods"])
+            trials = max(1, methods * len(spec["branches"]))
+        # A 30 s search can renew a level every 880 ms. Bound reassertions too.
+        return dict.fromkeys(runner.stress.RELAYS, 64 * trials)
+    if route.procedure in ("pt-segments", "velocity-jog-pv"):
+        # Allow a full selector table, repeated selections and renewals.
+        return dict.fromkeys(runner.stress.RELAYS, 64)
+    return {}
+
+
 def prepare(request, inventory):
     """Bind the operator's declaration to the exact candidate, selection and supporting files."""
     if set(request) != {"candidate", "declaration", "selection"}:
@@ -104,7 +140,15 @@ def prepare(request, inventory):
     admission = dict(request=request, date=date.fromisoformat(facts["date"]).isoformat(), facts=facts,
                      candidate=candidate, declaration=declaration, installed=proof, witnesses=witnesses)
     plan, _ = runner.make_plan(dict(selection, image=image["path"]), inventory, admission=admission)
-    return plan
+    if fixture == "ess":
+        totals = used.copy()
+        for step in plan["steps"]:
+            step["relay_reserve"] = relay_reserve(step)
+            for relay, count in step["relay_reserve"].items():
+                totals[relay] += count
+                if totals[relay] > runner.stress.RELAY_BUDGET:
+                    raise ValueError(f"{relay}: insufficient budget for {step['id']} and cleanup")
+    return runner.seal_plan(plan)
 
 
 class FixtureClock:
@@ -119,8 +163,10 @@ class Connection:
     clock = FixtureClock()
     sleep = staticmethod(time.sleep)
 
-    def __init__(self, board):
+    def __init__(self, board, reserve):
         self.board = board
+        self.reserve = reserve
+        self.relay_attempts = dict.fromkeys(runner.stress.RELAYS, 0)
         self.port = None
         self.closed = False
 
@@ -144,6 +190,15 @@ class Connection:
         return self.connect().read(count)
 
     def write(self, data):
+        # Console writes one complete tagged command. Charge before sending,
+        # even if the request has an unknown outcome. Never gate OFF or stop.
+        fields = data.split()
+        if fields[1:3] == [b"bench", b"on"] and len(fields) >= 4:
+            name = fields[3].decode("ascii")
+            if name in self.relay_attempts:
+                if self.relay_attempts[name] >= self.reserve.get(name, 0):
+                    raise runner.probe.BenchError(f"{name}: exhausted fixture relay reservation")
+                self.relay_attempts[name] += 1
         return self.connect().write(data)
 
     def complete(self):
@@ -176,7 +231,8 @@ def execute(plan, out, inventory, reviewed):
     # Leave the exclusive record in place on interruption, uncertain cleanup or failed publication.
     runner.write_new(marker, dict(run=out.name, plan=plan))
     board = plan["admission"]["facts"]["board"]
-    status = runner.run_campaign(plan, out, [Connection(board) for _ in plan["steps"]])
+    connections = [Connection(board, step.get("relay_reserve", {})) for step in plan["steps"]]
+    status = runner.run_campaign(plan, out, connections)
     if status == 0:
         marker.rename(out / marker.name)
     return status

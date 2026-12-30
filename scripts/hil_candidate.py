@@ -64,6 +64,8 @@ def image_coverage(framework, sha256):
     cases = coverage.load(directory / f"{framework}_cases.json")
     expected["image"] = sha256
     expected["fixture"] = f"{framework} ESP32-S3 candidate; fixture and drive identity unconfirmed"
+    # strict_rows follows the input order. Match the sorted JSON written by write_new.
+    expected["variants"] = dict(sorted(expected["variants"].items()))
     cases = dict(image=sha256, variants={
         key: {k: v for k, v in entry.items() if k != "trials"}
         for key, entry in cases["variants"].items()
