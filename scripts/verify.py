@@ -269,7 +269,11 @@ def main(argv=None):
     parser.add_argument("--build-dir", type=Path)
     parser.add_argument("--idf-path", type=Path, default=os.environ.get("IDF_PATH"))
     parser.add_argument("--idf-python", default=sys.executable)
+    parser.add_argument("--candidate-inputs", action="store_true",
+                        help="bind a full two-framework build to its source and candidate artifacts")
     args = parser.parse_args(argv)
+    if args.candidate_inputs and (args.mode, args.firmware) != ("full", "all"):
+        parser.error("--candidate-inputs requires --mode full --firmware all")
     output = (args.build_dir or ROOT / "build/verify" / datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")).resolve()
     verification = None
     summary = {"mode": args.mode, "firmware": args.firmware if args.mode == "full" else "none",
@@ -294,6 +298,10 @@ def main(argv=None):
             raise RuntimeError(f"use a new empty build directory: {output}")
         output.mkdir(parents=True)
         verification = Verification(ROOT, output)
+        if args.candidate_inputs:
+            import hil_candidate
+
+            candidate_source = hil_candidate.rehearsal.source_inputs()
         verification.offline_references()
         native = output / "native"
         verification.run("native-configure", ["cmake", "-S", ROOT, "-B", native, "-G", "Ninja",
@@ -336,13 +344,26 @@ def main(argv=None):
                 pio = str(require_file(ROOT / "scripts/pio.cmd"))
             if not pio:
                 raise RuntimeError("missing required tool: PlatformIO")
-            verification.run("arduino-builds", [pio, "run", "-e", "bench_s3_units", "-e", "bench_s3_probe",
-                                                 "-e", "bench_s3_load_poll", "-e", "bench_s3_load_timer"])
+            if args.candidate_inputs:
+                verification.run("platformio-version", [pio, "--version"])
+            pio_build = os.environ.get("PLATFORMIO_BUILD_DIR")
+            try:
+                if args.candidate_inputs:
+                    os.environ["PLATFORMIO_BUILD_DIR"] = str(output / "pio")
+                verification.run("arduino-builds", [pio, "run", "-e", "bench_s3_units", "-e", "bench_s3_probe",
+                                                     "-e", "bench_s3_load_poll", "-e", "bench_s3_load_timer"])
+            finally:
+                if pio_build is None:
+                    os.environ.pop("PLATFORMIO_BUILD_DIR", None)
+                else:
+                    os.environ["PLATFORMIO_BUILD_DIR"] = pio_build
         if args.mode == "full" and args.firmware in ("all", "idf"):
             if not args.idf_path:
                 raise RuntimeError("full IDF verification requires IDF_PATH or --idf-path")
             idf = require_file(args.idf_path.resolve() / "tools/idf.py")
             os.environ["IDF_PATH"] = str(args.idf_path.resolve())
+            if args.candidate_inputs:
+                verification.run("idf-version", [args.idf_python, idf, "--version"])
             for name, project, target in (("idf-app", "examples/probe_idf", "esp32s3"),
                     ("idf-core-s3", "test/idf_consumer", "esp32s3"),
                     ("idf-core-s2", "test/idf_consumer", "esp32s2"),
@@ -351,6 +372,8 @@ def main(argv=None):
                 options = [] if name == "idf-app" else [f"-DMOTORCONTROLRS_COMPONENT_PATH={core.as_posix()}"]
                 verification.run(name, [args.idf_python, idf, "-C", ROOT / project, "-B", build,
                     f"-DSDKCONFIG={(build / 'sdkconfig').as_posix()}", f"-DIDF_TARGET={target}", *options, "build"])
+        if args.candidate_inputs:
+            summary["candidate_build"] = hil_candidate.build_receipt(candidate_source, output, verification.results)
         summary["status"] = "PASS"
     except (RuntimeError, OSError, subprocess.SubprocessError, ValueError, KeyError) as error:
         summary["status"], summary["error"] = "FAIL", str(error)

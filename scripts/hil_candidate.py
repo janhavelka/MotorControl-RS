@@ -7,6 +7,34 @@ import coverage_matrix as coverage
 import hil_rehearsal as rehearsal
 
 
+def build_artifacts(output):
+    bin_suffix = ".exe" if sys.platform == "win32" else ""
+    arduino = output / "pio/bench_s3_load_timer"
+    idf = output / "idf-app"
+    def files(directory, names):
+        result = {name: rehearsal.artifact(directory / name) for name in names}
+        if any(not entry["bytes"] for entry in result.values()):
+            raise ValueError(f"{directory}: empty build artifact")
+        return result
+
+    return dict(
+        arduino=files(arduino, ("firmware.bin", "bootloader.bin", "partitions.bin", "firmware.factory.bin")),
+        idf=files(idf, ("motorcontrol_probe.bin", "sdkconfig", "flasher_args.json",
+                       "bootloader/bootloader.bin", "partition_table/partition-table.bin", "ota_data_initial.bin")),
+        native=files(output / "native", tuple(f"hil_{name}{bin_suffix}" for name in rehearsal.FRAMEWORKS)),
+        source=files(output / "source-consumer", tuple(f"{name}{bin_suffix}" for name in
+                     ("read_consumer", "embedded_consumer", "codec_consumer"))),
+        installed=files(output / "installed-consumer", tuple(f"{name}{bin_suffix}" for name in
+                        ("read_consumer", "embedded_consumer", "codec_consumer"))))
+
+
+def build_receipt(source, output, checks):
+    if source != rehearsal.source_inputs():
+        raise ValueError("candidate source changed during verification")
+    logs = {step["check"]: rehearsal.artifact(output / step["log"]) for step in checks}
+    return dict(source=source, artifacts=build_artifacts(output), logs=logs)
+
+
 def image_coverage(framework, sha256):
     """Keep the original procedure map and start a fresh companion for the candidate."""
     directory = rehearsal.ROOT / "docs/reports/2026-12-20_ess_01"
@@ -27,45 +55,49 @@ def image_coverage(framework, sha256):
 
 
 def build_payload(selection, inventory):
-    if set(selection) != {"verification", "arduino_image", "tool_versions"}:
-        raise ValueError("candidate inputs require verification, arduino_image and tool_versions")
+    if set(selection) != {"verification"}:
+        raise ValueError("candidate inputs require one full verifier receipt")
     if any(stage in inventory["pending_software"] for stage in (7, 19, 20)):
         raise ValueError("candidate requires reviewed G0 stages 07, 19 and 20")
     summary = Path(selection["verification"]).resolve(strict=True)
-    verify = rehearsal.read_json(summary)
-    checks = {step["check"]: step for step in verify["checks"]}
+    verified = rehearsal.read_json(summary)
+    checks = {step["check"]: step for step in verified["checks"]}
     required = ("native-tests", "source-tests", "installed-tests", "source-codec-symbols",
                 "installed-codec-symbols", "arduino-builds", "idf-app", "idf-core-s3",
                 "idf-core-s2", "idf-portable-s2")
-    if (verify["status"] != "PASS" or verify["mode"] != "full" or verify["firmware"] != "all"
-            or any(checks[name]["exit"] != 0 for name in required)):
+    if (verified["status"] != "PASS" or verified["mode"] != "full" or verified["firmware"] != "all"
+            or len(checks) != len(verified["checks"]) or set(required) - checks.keys()
+            or any(step["exit"] != 0 for step in checks.values()) or "candidate_build" not in verified):
         raise ValueError("candidate requires passing full local verification for both frameworks")
     output = summary.parent
-    package = rehearsal.artifact(output / verify["package"]["file"])
-    if package["sha256"] != verify["package"]["sha256"]:
+    receipt = verified["candidate_build"]
+    if build_receipt(receipt["source"], output, checks.values()) != receipt:
+        raise ValueError("verified build artifacts or logs changed")
+    package = rehearsal.artifact(output / verified["package"]["file"])
+    if package["sha256"] != verified["package"]["sha256"]:
         raise ValueError("the verified package changed")
+    artifacts = receipt["artifacts"]
     images = {
-        "arduino": rehearsal.artifact(selection["arduino_image"]),
-        "idf": rehearsal.artifact(output / "idf-app/motorcontrol_probe.bin"),
+        "arduino": artifacts["arduino"]["firmware.bin"],
+        "idf": artifacts["idf"]["motorcontrol_probe.bin"],
     }
-    if any(not item["bytes"] for item in images.values()) or images["arduino"]["sha256"] == images["idf"]["sha256"]:
+    if images["arduino"]["sha256"] == images["idf"]["sha256"]:
         raise ValueError("two distinct firmware binaries required")
     boards = {
         "arduino": rehearsal.artifact(rehearsal.ROOT / "boards/bench_s3_n16r8.json"),
-        "idf": rehearsal.artifact(output / "idf-app/sdkconfig"),
+        "idf": artifacts["idf"]["sdkconfig"],
     }
     maps = {framework: image_coverage(framework, image["sha256"]) for framework, image in images.items()}
     workload = inventory["profiles"]["ESS"]
-    tools = rehearsal.artifact(selection["tool_versions"])
-    if not tools["bytes"]:
-        raise ValueError("missing tool and dependency versions")
-    payload = dict(schema=1, mode="software inputs", physical_credit=False, live_authorized=False,
-                   source=rehearsal.source_inputs(), images=images,
-                   native_owners={name: rehearsal.artifact(output / "native" /
-                                  (f"hil_{name}.exe" if sys.platform == "win32" else f"hil_{name}"))
-                                  for name in rehearsal.FRAMEWORKS},
-                   boards=boards, package=package, verifier=rehearsal.artifact(summary),
-                   tool_versions=tools, stage01=maps, cases=inventory["cases"],
+    pins = ("platformio.ini", "scripts/requirements-verification.txt", ".github/workflows/verify.yml",
+            "examples/probe_idf/sdkconfig.defaults", "examples/common/partitions_16mb.csv")
+    payload = dict(schema=2, mode="software inputs", physical_credit=False, live_authorized=False,
+                   source=receipt["source"], images=images, build_artifacts=artifacts, boards=boards,
+                   dependency_pins={name: rehearsal.artifact(rehearsal.ROOT / name) for name in pins},
+                   tool_versions=dict(python=verified["python"], ctest=verified["ctest"],
+                                      build_logs=receipt["logs"]),
+                   package=package, verifier=rehearsal.artifact(summary), stage01=maps,
+                   cases=inventory["cases"], crosswalk=inventory["crosswalk"], earlier_wired=inventory["earlier_wired"],
                    historical={name: {key: value for key, value in data.items() if key != "variants"}
                                for name, data in workload["historical_evidence"].items()},
                    fixture=rehearsal.records.FIXTURE, fixture_verified=False,
@@ -74,7 +106,9 @@ def build_payload(selection, inventory):
                            seconds_per_segment=rehearsal.hil_soak.SEGMENT_SECONDS,
                            minimum_active_seconds=workload["K1"]["minimum_active_seconds"]),
                    k2=workload["K2"], relay_floor=rehearsal.RELAY_FLOOR,
-                   relay_budget=rehearsal.stress.RELAY_BUDGET)
+                   relay_budget=rehearsal.stress.RELAY_BUDGET,
+                   limits=dict(cases=rehearsal.MAX_CASES, exchanges=rehearsal.MAX_EXCHANGES,
+                               tape_bytes=rehearsal.MAX_TAPE_BYTES, stress_bytes=rehearsal.hil_stress.MAX_BYTES))
     return dict(selection=selection, payload=payload)
 
 

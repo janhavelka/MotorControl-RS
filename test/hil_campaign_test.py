@@ -203,10 +203,11 @@ def limits(root, framework, image, commit, selection):
     prior = root / "l1"
     isolated(root, framework, image, commit, selection, "ESS/wb11/L1", "l1", 98, hil_device.relations((4,)))
     source = runner.source_inputs()
-    proof = runner.prior_run(prior, image, framework, source)
+    firmware = runner.artifact(image["path"])
+    proof = runner.prior_run(prior, firmware, framework, source)
     with patch.object(runner, "trial_files", return_value=[]):
         try:
-            runner.prior_run(prior, image, framework, source)
+            runner.prior_run(prior, firmware, framework, source)
         except ValueError as error:
             require("evidence changed" in str(error), error)
         else:
@@ -223,13 +224,13 @@ def limits(root, framework, image, commit, selection):
 
     with patch.object(runner, "read_json", swapped):
         try:
-            runner.prior_run(prior, image, framework, source)
+            runner.prior_run(prior, firmware, framework, source)
         except ValueError:
             pass
         else:
             raise AssertionError("accepted an unrelated prior folder")
     try:
-        runner.prior_run(prior, image, framework, dict(source, sha256="0" * 64))
+        runner.prior_run(prior, firmware, framework, dict(source, sha256="0" * 64))
     except ValueError:
         pass
     else:

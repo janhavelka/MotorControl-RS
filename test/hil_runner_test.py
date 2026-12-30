@@ -144,6 +144,40 @@ class CampaignTest(unittest.TestCase):
             self.assertEqual({row["verdict"] for row in maps["matrix"]["rows"]}, {"NOT_RUN"})
             self.assertTrue(any(row["historical"] for row in maps["matrix"]["rows"]))
 
+    def test_candidate_rejects_stale_verifier_and_changed_artifacts(self):
+        candidate = hil.hil_candidate
+        summary = self.root / "summary.json"
+        checks = [dict(check=name, exit=0, log=name + ".log") for name in
+                  ("native-tests", "source-tests", "installed-tests", "source-codec-symbols",
+                   "installed-codec-symbols", "arduino-builds", "idf-app", "idf-core-s3",
+                   "idf-core-s2", "idf-portable-s2")]
+        package = rehearsal.artifact(self.image)
+        document = dict(status="PASS", mode="full", firmware="all", checks=checks,
+                        package=dict(file=self.image.name, sha256=package["sha256"]),
+                        python="test python", ctest="test ctest")
+        selection = dict(verification=str(summary))
+        rehearsal.write_new(summary, document)
+        with self.assertRaisesRegex(ValueError, "passing full local verification"):
+            candidate.build_payload(selection, self.inventory)
+
+        source = rehearsal.source_inputs()
+        other = self.root / "idf.bin"
+        other.write_bytes(b"synthetic IDF artifact")
+        artifacts = dict(arduino={"firmware.bin": package},
+                         idf={"motorcontrol_probe.bin": rehearsal.artifact(other), "sdkconfig": package})
+        for step in checks:
+            (self.root / step["log"]).write_text(step["check"], encoding="utf-8")
+        with patch.object(candidate, "build_artifacts", return_value=artifacts):
+            document["candidate_build"] = candidate.build_receipt(source, self.root, checks)
+            summary.write_bytes(rehearsal.encoded(document))
+            self.assertEqual(candidate.build_payload(selection, self.inventory)["payload"]["images"]["arduino"], package)
+            with patch.object(rehearsal, "source_inputs", return_value=dict(source, sha256="stale")):
+                with self.assertRaisesRegex(ValueError, "source changed"):
+                    candidate.build_payload(selection, self.inventory)
+            (self.root / checks[0]["log"]).write_text("replaced", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "artifacts or logs changed"):
+                candidate.build_payload(selection, self.inventory)
+
     def test_successful_profile_specific_campaigns(self):
         for fixture, cases, framework in (
             ("sim-ess", (*rehearsal.REQUIRED["ESS"], *(f"ESS/stop-check/{a}" for a in (1, 2, 4))), "arduino"),

@@ -65,7 +65,9 @@ The [stage 20 rehearsal](reports/2026-12-29_ess_20.md) covers synthetic
 ESS, LC57BK and TL57 selections. Stage 21 must repeat affected checks
 on the frozen inputs, including per-image smoke, K1 and K2 accounting,
 exclusions and failed cleanup controls. Keep the G0 results separate
-from the physical evidence required in 12.
+from the physical evidence required in 12. The
+[stage 21 evidence](reports/2026-12-30_ess_21.md) records the exact
+software inputs and the gates that must close before selecting 12.
 
 Close a driver gap with a tested operation, a measured limit or an explicit
 refusal. Track unresolved failures and missing physical evidence independently.

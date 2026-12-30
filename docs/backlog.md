@@ -14,8 +14,11 @@ and K1 and K2 accounting offline. Keep the staged B08 and B08v evidence
 separate. Recheck each H9 choice at both offsets on the candidate.
 Require verified same-member inverses, fresh stops and original health
 samples for every workload. Stage 21 must repeat the checks on the
-candidate. Keep the S5 release reason and WB09 timing gaps open. Earlier assignments
-remain case references with dated results. Only the [final campaign](prompts/ess_driver/12_qualification.md)
+candidate. The [stage 21 report](reports/2026-12-30_ess_21.md) tracks
+the candidate receipt, image joins and remaining gates. The single runner
+currently exposes synthetic execution. Keep physical dispatch, the S5
+release reason and WB09 timing gaps open at G0. Earlier assignments remain
+case references with dated results. Only the [final campaign](prompts/ess_driver/12_qualification.md)
 can run admitted physical cases, with separate evidence for each profile.
 
 **27 December 2026 · Drive 4 restored.** The [follow-up](reports/2026-12-27_offline_followup.md)
