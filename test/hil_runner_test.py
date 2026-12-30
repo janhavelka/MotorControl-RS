@@ -225,6 +225,36 @@ class CampaignTest(unittest.TestCase):
                 rehearsal.prepare(excluded, self.inventory)
             self.assertIn(info["reason"], str(error.exception))
 
+    def test_insufficient_evidence_space_prevents_first_exchange(self):
+        plan = rehearsal.prepare(self.selection("sim-ess", rehearsal.REQUIRED["ESS"]), self.inventory)
+        out = self.root / "no-space"
+        with patch.object(rehearsal.shutil, "disk_usage", return_value=SimpleNamespace(free=0)), \
+                patch.object(rehearsal.Tape, "write") as send:
+            self.assertEqual(rehearsal.execute(plan, out, self.inventory), 2)
+            send.assert_not_called()
+        report = rehearsal.read_json(out / "campaign.json")
+        self.assertIn("insufficient evidence space", report["steps"][0]["reason"])
+        self.assertEqual([s["verdict"] for s in report["steps"]], ["FAIL", "NOT RUN", "NOT RUN"])
+        self.assertTrue((out / "rehearsal-open.json").exists())
+
+    def test_h9_requires_all_twelve_separate_choices(self):
+        initial = [*rehearsal.REQUIRED["ESS"], *(f"ESS/standstill/{a}" for a in (1, 2, 4)),
+                   "ESS/wb19/D1", "ESS/wb04/H06", *(f"ESS/stop-check/{a}" for a in (1, 2, 4))]
+        choices = [f"ESS/wb12/H9/choices-{n}" for n in range(12)]
+        selection = self.selection("sim-ess", initial + choices)
+        selection["cases"] = initial + ["ESS/wb12/H9"]
+        plan = rehearsal.prepare(selection, self.inventory)
+        self.assertEqual([s["id"] for s in plan["steps"]], initial + choices)
+        with self.assertRaisesRegex(ValueError, "individual choices"):
+            rehearsal.prepare(dict(selection, cases=selection["cases"] + choices[:1]), self.inventory)
+        del selection["tapes"][choices[-1]]
+        with self.assertRaisesRegex(ValueError, "one tape"):
+            rehearsal.prepare(selection, self.inventory)
+        with patch.dict(rehearsal.ROUTES):
+            del rehearsal.ROUTES[choices[0]]
+            with self.assertRaisesRegex(ValueError, "mandatory H9"):
+                hil.case_inventory(self.inventory["profiles"])
+
     def test_close_failure_and_evidence_separation(self):
         plan = rehearsal.prepare(self.selection("sim-ess", rehearsal.REQUIRED["ESS"]), self.inventory)
         with self.assertRaisesRegex(ValueError, "physical evidence"):
@@ -253,6 +283,9 @@ class CampaignTest(unittest.TestCase):
 
     def test_missing_earlier_wired_and_reviewed_rows(self):
         cases = dict(self.inventory["cases"])
+        self.assertEqual(self.inventory["earlier_wired"]["01/B08"]["related_cases"], ["ESS/wb01/B08"])
+        for key in ("ESS/wb01/B08", "ESS/wb01/B08v"):
+            self.assertEqual(cases[key]["state"], "source refusal")
         del cases["ESS/wb03/S12"]
         with self.assertRaisesRegex(ValueError, "03/S12"):
             hil.earlier_wired(cases)

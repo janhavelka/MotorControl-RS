@@ -14,6 +14,8 @@ stage 01 cases and companion records by image. Use `python scripts/hil.py
 --plan` for the two historical joins and the separate rehearsal routes.
 Synthetic results cover the host clients and graders only. They leave the
 installed API, expected variant keys and historical evidence levels unchanged.
+The staged B08 and verified-profile B08v rows retain separate refusals in
+the rehearsal inventory. The wired 19 group controls have their own IDs.
 
 ## Installed API roles
 

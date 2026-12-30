@@ -59,6 +59,7 @@ def replay(root, selection, name, expected):
     runner.write_new(manifest, selection)
     require(hil.main(["--prepare", str(manifest), "--out", str(plan)]) == 0, manifest)
     code = hil.main(["--rehearse", str(plan), "--out", str(out)])
+    require(code == expected or (out / "campaign.json").is_file(), (name, "no campaign report", code))
     report = runner.read_json(out / "campaign.json")
     failed = [(s["id"], s["reason"]) for s in report["steps"] if s["verdict"] == "FAIL"]
     require(code == expected and report["ok"] == (code == 0), (code, failed))
@@ -76,6 +77,58 @@ def control_sources(key):
     if layouts:
         members = soak.DRIVES if name in soak.GROUP_CASES else [soak.starts.OWNER]
         return hil_device.relations(members, list(next(iter(layouts))))
+
+
+def trial_sources(route):
+    """Supply synthetic inputs for the exact layout selected by the ordinary runner."""
+    scenarios = runner.scenarios
+    member, case, procedure = route.address, route.case, route.procedure
+    if procedure == "MOTION":
+        return hil_device.relations((1, 2, 4))
+    if procedure in ("input-start-single", "input-start-shared", "position-interrupt"):
+        starts = scenarios.bench_starts
+        shared = procedure == "input-start-shared"
+        state = starts.STATES[starts.CASES[case]["state"]]
+        inputs = starts.expected_io(state, 1 if shared else member)[1:5]
+        return hil_device.relations((1, 2, 4) if shared else (member,), inputs)
+    if procedure == "stop-inputs":
+        kind = scenarios.bench_stop.CASES[case]["kind"]
+        if kind in ("group", "move", "absolute", "width", "race", "serial", "held"):
+            function = int(route.options[route.options.index("--function") + 1])
+            return hil_device.relations((1, 2, 4) if kind == "group" else (member,), [1, 2, 3, function])
+    if procedure == "limits" and member == 4:
+        if scenarios.bench_lim.CASES[case]["kind"] in ("move", "recovery", "held") or case in ("S2", "S3", "S6", "S7"):
+            sources = hil_device.relations((member,))
+            over = int(route.options[route.options.index("--over-limit") + 1])
+            sources[0]["config"].update(soft_limit_enable=int(case in ("S2", "S3", "S6")),
+                                        over_limit_stop=0 if case.startswith("S") else over)
+            return sources
+    if procedure == "switch" and case == "H13":
+        sources = hil_device.relations((member,))
+        sources[0]["config"]["soft_limit_enable"] = 1
+        return sources
+    if procedure == "pt-segments" and case in scenarios.bench_pt.COMPARISONS:
+        return hil_device.relations((member,), list(runner.soak.pt.LAYOUT.values()))
+    if (route.owner == "setting" or procedure == "velocity-jog-pv" and case == "V1"
+            or procedure == "outputs" and case in scenarios.MOTION_CASES
+            or procedure == "control-tuning" and member == 4):
+        return hil_device.relations((member,))
+
+
+def check_route_plans(executable):
+    """Prepare every original nested selector. The limits campaign supplies the closed L1 record."""
+    image = runner.artifact(executable)
+    commit = runner.source_inputs()["commit"]
+    for key, route in runner.ROUTES.items():
+        if route.owner not in runner.RECORD_OWNERS or key == "ESS/wb11/S4/mode-1":
+            continue
+        sources = (control_sources(key) if route.owner == "soak" and route.case != "smoke"
+                   else trial_sources(route))
+        try:
+            step = runner.nested_plan(route, image, commit, RELAYS if route.owner == "soak" else None, sources)
+        except (Exception, SystemExit) as exc:
+            raise AssertionError(f"{key} could not be prepared") from exc
+        require(step["procedure_plan"]["restoration_plan"]["admissible"] is True, key)
 
 
 def first_contact(root, framework, executable):
@@ -152,6 +205,13 @@ def limits(root, framework, image, commit, selection):
     isolated(root, framework, image, commit, selection, "ESS/wb11/L1", "l1", 98, hil_device.relations((4,)))
     source = runner.source_inputs()
     proof = runner.prior_run(prior, image, framework, source)
+    with patch.object(runner, "trial_files", return_value=[]):
+        try:
+            runner.prior_run(prior, image, framework, source)
+        except ValueError as error:
+            require("evidence changed" in str(error), error)
+        else:
+            raise AssertionError("accepted missing L1 trace")
     if runner.read_json(prior / "campaign.json")["steps"][-1]["id"] != "ESS/wb11/L1":
         raise AssertionError("no prior L1")
     read = runner.read_json
@@ -222,7 +282,53 @@ def contaminated(root, selection):
     return runner.artifact(root / "contaminated/campaign.json")
 
 
-def campaign(root, framework, executable, controls=False, k1=False, trials=False, limit_trials=False, comparisons=False):
+def require_rejection(check, *values):
+    try:
+        check(*values)
+    except runner.probe.BenchError:
+        return
+    raise AssertionError("accepted incomplete " + check.__name__)
+
+
+def check_cleanup_failures(root, step):
+    """Damage in-memory copies only. Keep the successful raw evidence unchanged."""
+    if "stress" in step:
+        path = root / step["stress"]
+        with (path / "cases.jsonl").open("rb") as stream:
+            for line in stream:
+                row = runner.decode(line)
+                profile = row["profile"]
+                if profile and "echo" in profile:
+                    break
+            else:
+                raise AssertionError("no K2 inverse")
+        args = (row["address"], row["position"])
+        for field in ("standstill", "after_restore", "echo", "write", "rx"):
+            bad = dict(profile, **{field: [] if isinstance(profile[field], list) else ""})
+            require_rejection(runner.hil_stress.check_profile, bad, *args)
+        with (path / "health.jsonl").open("rb") as stream:
+            health = runner.decode(stream.readline())
+        health["drv"]["pending"] = 1
+        require_rejection(runner.hil_stress.check_health, health)
+    if step["id"] == "ESS/workload/control/group_stop_fast":
+        path = root / step["record"]
+        with (path / "cases.jsonl").open("rb") as stream:
+            raw = stream.readline()
+        for field in ("readback", "stop", "stale", "drift"):
+            row = runner.decode(raw)
+            if field == "readback":
+                row["profiles"]["1"]["readback"] = []
+            elif field == "stale":
+                row["cleanup_stops"]["1"]["operation_id"] = 1
+            elif field == "drift":
+                row["group_trials"][-1]["settling"]["1"]["position_words"] = [0, 902]
+            else:
+                row["cleanup_stops"]["1"] = None
+            require_rejection(runner.hil_soak.observation, row["case"], row)
+
+
+def campaign(root, framework, executable, controls=False, k1=False, trials=False, limit_trials=False,
+             comparisons=False, trial=None):
     root.mkdir()
     image = runner.artifact(executable)
     commit = runner.source_inputs()["commit"]
@@ -243,13 +349,19 @@ def campaign(root, framework, executable, controls=False, k1=False, trials=False
                  "ESS/wb12/H0", "ESS/wb12/H4/methods-24", "ESS/wb12/H8/choices-3", "ESS/wb12/H9/choices-2",
                  "ESS/wb12/H13", "ESS/wb13+21/W0b", "ESS/wb13+21/W0c", "ESS/wb13+21/B1", "ESS/wb13+21/P8",
                  "ESS/wb14/G2", "ESS/wb14/C4", "ESS/wb15/B", "ESS/wb15/T1", "ESS/wb16/A5"]
+    if trial:
+        cases = [*CASES[:11]]
+        if trial == "ESS/wb13+21/W0c":
+            cases.append("ESS/wb13+21/W0b")
+        cases.append(trial)
     selected = cases
+    cases = runner.expand_choices(cases)
     if k1:
         selected = [*CASES[:11], "ESS/workload/smoke", runner.hil_soak.CAMPAIGN]
         cases = [*selected[:-1], *runner.hil_soak.SEGMENTS]
     selection = dict(fixture="sim-ess", framework=framework, image=image["path"], cases=selected,
                      tapes={}, relations={})
-    if not (trials or limit_trials or comparisons):
+    if not (trials or limit_trials or comparisons or trial):
         selection["relay_used"] = RELAYS
     capture = root / "capture"
     capture.mkdir()
@@ -269,32 +381,8 @@ def campaign(root, framework, executable, controls=False, k1=False, trials=False
                 record_segment(path, capture, framework, image, commit, i, key, sources)
                 selection["tapes"][key] = str(path)
                 continue
-        if runner.ROUTES[key].procedure == "MOTION":
-            selection["relations"][key] = hil_device.relations((1, 2, 4))
-        if key == "ESS/wb09/B1":
-            starts = runner.scenarios.bench_starts
-            functions = starts.expected_io(starts.STATES[starts.CASES["B1"]["state"]], 1)[1:5]
-            selection["relations"][key] = hil_device.relations((1, 2, 4), functions)
-        if key == "ESS/wb15/start-speed":
-            selection["relations"][key] = hil_device.relations((1,))
-        if key == "ESS/wb14/V1":
-            selection["relations"][key] = hil_device.relations((1,))
-        if key in ("ESS/wb06/O5", "ESS/wb06/O7h", "ESS/wb15/T7", "ESS/wb15/T8", "ESS/wb15/B", "ESS/wb15/T1"):
-            selection["relations"][key] = hil_device.relations((4,))
-        if key in ("ESS/wb11/S2", "ESS/wb12/H13"):
-            selection["relations"][key] = hil_device.relations((4,))
-            selection["relations"][key][0]["config"]["soft_limit_enable"] = 1
-        if key in ("ESS/wb07/S1", "ESS/wb07/R2a"):
-            function = int(runner.ROUTES[key].options[1])
-            selection["relations"][key] = hil_device.relations((4,), [1, 2, 3, function])
-        if runner.ROUTES[key].procedure in ("input-start-single", "position-interrupt"):
-            starts = runner.scenarios.bench_starts
-            case = starts.CASES[runner.ROUTES[key].case]
-            functions = starts.expected_io(starts.STATES[case["state"]], 4)[1:5]
-            selection["relations"][key] = hil_device.relations((4,), functions)
-        if runner.ROUTES[key].case in runner.scenarios.bench_pt.COMPARISONS:
-            selection["relations"][key] = hil_device.relations(
-                (runner.ROUTES[key].address,), list(runner.soak.pt.LAYOUT.values()))
+        elif sources := trial_sources(runner.ROUTES[key]):
+            selection["relations"][key] = sources
         rows = record(capture, image, commit, i, key, selection["relations"].get(key))
         tape = dict(fixture="sim-ess", framework=framework, image=image["sha256"], case=key, exchanges=rows)
         runner.write_new(path, tape)
@@ -321,6 +409,7 @@ def campaign(root, framework, executable, controls=False, k1=False, trials=False
         require(result["active_s"] >= 28800 and set(result["counts"]) == set(runner.soak.CASES),
                 "missing K1 comparison")
     for step in steps:
+        check_cleanup_failures(root / "diagnostic", step)
         if "stress" in step:
             result = step["result"]
             require(result["completed"] > 0 and result["active_s"] >= 3600 and result["peer_reads"] > 0,
@@ -345,7 +434,7 @@ def campaign(root, framework, executable, controls=False, k1=False, trials=False
     print(framework, len(steps), "steps passed, D1 loss retained")
     if limit_trials:
         limits(root, framework, image, commit, selection)
-    elif not (controls or k1 or trials or comparisons):
+    elif not (controls or k1 or trials or comparisons or trial):
         first_contact(root, framework, executable)
 
 
@@ -360,7 +449,13 @@ def main():
     mode.add_argument("--limits", action="store_true", help="run selected starts, L1 and both S4 modes")
     mode.add_argument("--comparisons", action="store_true", help="exercise switch, PT, velocity, alarm and tuning trials")
     mode.add_argument("--k1", action="store_true", help="record and replay fourteen full K1 segments per image")
+    mode.add_argument("--trial", metavar="ESS/...", help="record one ESS trial after the initial checks")
     args = parser.parse_args()
+    if args.trial is not None and args.trial != runner.H9:
+        route = runner.ROUTES.get(args.trial)
+        if (not route or route.profile != "ESS" or route.owner in ("soak", "stress")
+                or args.trial in CASES[:11] or args.trial == "ESS/wb11/S4/mode-1"):
+            parser.error("select an individual ESS trial from hil.py --list. Use --limits for S4 mode 1")
     with ExitStack() as stack:
         denied = Mock(side_effect=AssertionError("attempted hardware access"))
         ports = SimpleNamespace(comports=denied)
@@ -373,10 +468,12 @@ def main():
             root.mkdir(parents=True, exist_ok=False)
         else:
             root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        if not args.replay_out:
+            check_route_plans(args.arduino)
         for framework in runner.FRAMEWORKS:
             campaign(root / framework, framework, getattr(args, framework), args.controls, args.k1, args.trials,
-                     args.limits, args.comparisons)
-            if not any((args.replay_out, args.controls, args.k1, args.trials, args.limits, args.comparisons)):
+                     args.limits, args.comparisons, args.trial)
+            if not any((args.replay_out, args.controls, args.k1, args.trials, args.limits, args.comparisons, args.trial)):
                 campaign(root / (framework + "-controls"), framework, getattr(args, framework), True)
                 campaign(root / (framework + "-trials"), framework, getattr(args, framework), trials=True)
                 campaign(root / (framework + "-limits"), framework, getattr(args, framework), limit_trials=True)

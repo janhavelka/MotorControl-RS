@@ -60,9 +60,11 @@ that the hardware permits.
 | 19–21 | [Close implementation gaps](prompts/ess_driver/19_driver_closeout.md), [complete and rehearse the HIL runner](prompts/ess_driver/20_hil_runner.md), [verify and freeze the candidate](prompts/ess_driver/21_candidate.md) |
 | 12 | [One physical campaign](prompts/ess_driver/12_qualification.md), image-specific regression and endurance, separate profile and fixture evidence, limits and handoff |
 
-The [stage 20 rehearsal](reports/2026-12-29_ess_20.md) has synthetic
-group, restoration and workload evidence. The remaining case adapters,
-failure controls and full fixture campaigns are required for 21.
+The [stage 20 rehearsal](reports/2026-12-29_ess_20.md) covers synthetic
+ESS, LC57BK and TL57 selections. Stage 21 must repeat affected checks
+on the frozen inputs, including per-image smoke, K1 and K2 accounting,
+exclusions and failed cleanup controls. Keep the G0 results separate
+from the physical evidence required in 12.
 
 Close a driver gap with a tested operation, a measured limit or an explicit
 refusal. Track unresolved failures and missing physical evidence independently.

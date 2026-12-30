@@ -1725,6 +1725,7 @@ class Run:
         """Keeps the firmware's own counters, which show trouble that caused no failed case."""
         reply = self.console.send("drv", 2.0)
         self.health = {k: reply.get(k) for k in ("output_blocked", "output_short_writes", "input_dropped", "stop_evidence_overwritten", "reset_reason", "usb_stall")}
+        self.health["drv"] = reply
         self.health["memory"] = self.console.send("memory", 2.0)
         self.health["stats"] = self.console.send("stats", 2.0)
         bench = self.console.send("bench", 2.0)

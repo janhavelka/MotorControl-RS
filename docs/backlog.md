@@ -9,8 +9,10 @@ evidence. The [stage 20 inputs](reports/2026-12-28_ess_19.md#inputs-for-stage-20
 cover PT controls, case dispatch, grading and separate profile adapters.
 The [stage 20 rehearsal](reports/2026-12-29_ess_20.md) checks discovery,
 standstill, addressed stops, the ordinary start setter, group cases,
-and K1 and K2 accounting offline. Close the remaining case integrations
-and check complete synthetic campaigns on each fixture. Require successful
+and K1 and K2 accounting offline. Keep the staged B08 and B08v evidence
+separate. Recheck each H9 choice at both offsets on the candidate.
+Require verified same-member inverses, fresh stops and original health
+samples for every workload. Require successful
 20 before candidate verification in 21. Earlier assignments
 remain case references with dated results. Only the [final campaign](prompts/ess_driver/12_qualification.md)
 can run admitted physical cases, with separate evidence for each profile.

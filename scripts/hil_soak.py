@@ -73,6 +73,30 @@ def ending_states(row, previous=0):
     return previous
 
 
+def check_inverse(address, pin):
+    """Reconcile the selected or group inverse with its own original and fresh readback."""
+    words = pin["words"]
+    require(pin["verified"] is True and type(pin["required"]) is bool and pin["address"] == address
+            and all(type(pin[k]) is int and pin[k] > 0 for k in ("serial", "binding", "source_id"))
+            and len(words) == 6 and all(type(w) is int and 0 <= w <= 65535 for w in words)
+            and len(pin["staged"]) == 6 and pin["staged"][0] == words[0], "invalid K1 profile source")
+    if "selected_id" in pin:
+        before, final, inverse = pin["before_restore"], pin["final"], pin["inverse"]
+        probe.Console.checked_motion_profile("inspect", inverse)
+        require(pin["attempted"] is True and inverse["restored"] is True and inverse["session_ok"] is True
+                and all(v["address"] == address and v["serial_generation"] == pin["serial"]
+                        and v["binding_generation"] == pin["selected_binding"] for v in (before, inverse, final))
+                and pin["selected_id"] < before["profile_id"] < inverse["id"] < final["profile_id"]
+                and before["current"] == pin["staged"] and inverse["original"] == inverse["current"]
+                == final["current"] == words, "K1 selected profile inverse differs")
+    else:
+        stage = pin["stage"]
+        require(pin["attempted"] is True and pin["before_restore"] == pin["staged"]
+                and stage["ok"] is True and stage["result"] == "done" and not stage["uncertain"]
+                and stage["operation_id"] > 0 and pin.get("readback") == words,
+                "K1 group profile inverse differs")
+
+
 def observation(name, row):
     family, _, argument = soak.CASES[name]
     require(row["case"] == name and row["credited"] is True and not row["problems"]
@@ -92,16 +116,22 @@ def observation(name, row):
         return {address}, count
     addresses = set(soak.DRIVES) if name in soak.GROUP_CASES else {soak.starts.OWNER}
     pins = row["profiles"]
-    require(set(pins) == set(map(str, addresses)) and all(p["verified"] is True for p in pins.values()),
-            "missing member inverse")
+    require(set(pins) == set(map(str, addresses)), "missing member inverse")
+    for address in addresses:
+        check_inverse(address, pins[str(address)])
     if family == "group":
         trials = row["group_trials"]
         for trial in trials:
             for key in ("settling", "start", "end"):
                 trial[key] = {int(k): value for k, value in trial[key].items()}
+            soak.multi.require_stationary(trial["settling"], soak.DRIVES)
         require(len(trials) == 2 and not soak.group_problems(name, trials)
                 and all(set(t["settling"]) == addresses for t in trials)
                 and set(row["cleanup_stops"]) == set(pins), "K1 group trial or stop missing")
+        stops = {a: row["cleanup_stops"][str(a)] for a in addresses}
+        soak.check_group_stops(trials[-1], stops)
+        for address, stop in stops.items():
+            probe.Console._check_action(stop, "stop", address, "fast")
     else:
         start = row["start_case"]
         levels = soak.starts.CASES[argument]["levels"]

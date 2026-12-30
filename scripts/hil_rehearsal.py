@@ -9,6 +9,7 @@ import json
 import math
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 
@@ -192,6 +193,22 @@ for key, route in list(ROUTES.items()):
             VARIANTS[f"{key}/member-{member}"] = replace(route, address=member, options=(*route.options, "--polls-only"))
 VARIANTS["ESS/wb11/S4/mode-1"] = replace(ROUTES["ESS/wb11/S4"], options=("--over-limit", "1"))
 ROUTES.update(VARIANTS)
+# All 24 H9 trials exceed one 64 MiB trace. Keep both offsets together
+# and require a verified return before opening the next choice.
+H9 = "ESS/wb12/H9"
+H9_CHOICES = tuple(f"{H9}/choices-{choice}" for choice in range(12))
+del ROUTES[H9]
+
+
+def expand_choices(cases):
+    if H9 not in cases:
+        return cases
+    if set(cases).intersection(H9_CHOICES):
+        raise ValueError("select either H9 or individual choices")
+    index = cases.index(H9)
+    return [*cases[:index], *H9_CHOICES, *cases[index+1:]]
+
+
 for key, name in zip(hil_soak.SEGMENTS, soak.CASES):
     ROUTES[key] = Route("ESS", name, "soak", soak.starts.OWNER, name, "drive-reported", "20", action=True)
 for key, name in zip(hil_soak.CONTROLS, soak.CASES):
@@ -243,7 +260,7 @@ def source_inputs():
                 "docs/archive/prompts/ess_driver", "docs/reports/2026-12-20_ess_01",
                 "docs/archive/prompts/ess_wired_bench", "docs/ess_pair_writes.md",
                 "docs/reports/2026-11-26_wired_bench_20_soak_regression_closeout.md",
-                CROSSWALK, "docs/reports/wired_bench_baseline.json", "docs/bench_io.md",
+                CROSSWALK, "docs/reports/2026-12-20_ess_01.md", "docs/reports/wired_bench_baseline.json", "docs/bench_io.md",
                 "docs/bench_scenarios.md", "docs/hardware_bench.md", "docs/ess_api_cli_coverage.md",
                 "docs/reports/2026-12-26_ess_06.md", "docs/reports/2026-12-27_offline_followup.md",
                 "docs/reports/2026-12-28_ess_11.md")
@@ -531,7 +548,7 @@ def run_setting(route, step, tape, publish):
     timeout, address = step["timeout_s"], route.address
     console.identify(timeout_s=timeout)
     records.use_drive(console, address, timeout_s=timeout)
-    initial = checked_standstill(console, address, timeout)[-1]
+    initial = checked_standstill(console, address, timeout, stop_on_motion=True)[-1]
     binding = records.read_binding(initial, address)
     # Check the prior and both directions again before issuing the setting.
     plan = setting_plan(route, step["relations"])["procedure_plan"]
@@ -547,13 +564,13 @@ def run_setting(route, step, tape, publish):
     records.check_profile_read(read, binding)
     if current != forward["target"]:
         raise probe.BenchError("ordinary start word readback differs")
-    stopped = checked_standstill(console, address, timeout, prior=reply)[-1]
+    stopped = checked_standstill(console, address, timeout, prior=reply, stop_on_motion=True)[-1]
     returned = records.restore(console, plan["inverse"], binding=binding, timeout_s=timeout)
     if (len(returned) != 2 or not returned[0]["written"] or returned[0]["before"] != current
             or any(r["drive"] != address or r["restored"] is not True or r["uncertain"]
                    or r["ending"] != forward["expected_prior"] for r in returned)):
         raise probe.BenchError("ordinary start word restoration or relation unconfirmed")
-    final = checked_standstill(console, address, timeout, prior=stopped)[-1]
+    final = checked_standstill(console, address, timeout, prior=stopped, stop_on_motion=True)[-1]
     if initial["state_blocks"][2]["position_words"] != final["state_blocks"][2]["position_words"]:
         raise probe.BenchError("position changed during setting trial")
     return dict(readback=current, source=initial["operation_id"], setter=reply["operation_id"],
@@ -658,6 +675,11 @@ def nested_plan(route, image, commit, relay_used, relations=None, prior_l1=None)
             "prior_l1": prior_l1, "relay_reserve": reserve if route.owner == "soak" else {}}
 
 
+def trial_files(folder):
+    """Include the raw session and console transcript as well as the decoded trial."""
+    return [artifact(path) for path in sorted(folder.iterdir()) if path.is_file()]
+
+
 def prior_run(path, image, framework, source):
     root = Path(path).resolve(strict=True)
     report = read_json(root / "campaign.json")
@@ -681,8 +703,13 @@ def prior_run(path, image, framework, source):
     folder = (root / last["record"]).resolve(strict=True)
     if not folder.is_relative_to(root):
         raise ValueError("prior record outside its campaign")
+    if (last["result"].get("files") != trial_files(folder)
+            or any(encoded(row) != encoded(read_json(root / f"{i:03d}.result.json"))
+                   or artifact(step["tape"]["path"]) != dict(step["tape"], sha256=step["tape"]["sha256"].upper())
+                   for i, (row, step) in enumerate(zip(report["steps"], plan["steps"]), 1))):
+        raise ValueError("prior L1 inputs or evidence changed")
     return dict(folder=str(folder), result=artifact(root / f"{index:03d}.result.json"),
-                inputs=[artifact(p) for p in sorted(folder.glob("*.json"))],
+                inputs=last["result"]["files"],
                 report=artifact(root / "campaign.json"), plan=artifact(root / "rehearsal-closed.json"))
 
 
@@ -706,6 +733,7 @@ def make_plan(selection, inventory):
             not all(isinstance(k, str) for k in ids) or len(set(ids)) != len(ids)):
         raise ValueError("select distinct cases and one tape for each case")
     selected = ids
+    ids = expand_choices(ids)
     if hil_soak.CAMPAIGN in ids:
         if ids[-1] != hil_soak.CAMPAIGN or "ESS/workload/smoke" not in ids:
             raise ValueError("K1 requires a preceding smoke and must end this selection")
@@ -806,12 +834,21 @@ def make_plan(selection, inventory):
         if route.owner == "reads":
             extra = dict(procedure_plan=dict(reads=route.options, address=2, baud=38400, format="8N1",
                                              writes=[], stop="no motion admitted", inverse="no changes"))
+        if route.owner in ("standstill", "stop"):
+            extra = dict(procedure_plan=dict(
+                observation="two fresh same-binding samples with zero speed, enabled, alarm-free and position stable",
+                stop="one addressed fast stop on unexpected motion, confirm standstill and fail",
+                stationary_stop=route.owner == "stop", inverse="no settings changed"))
         if key in relations and not extra.get("relations"):
             raise ValueError("unexpected relation")
         if route.owner == "stress":
             _, spec = hil_stress.arguments(route.procedure, "stress", relay_used)
             extra = dict(procedure_plan=spec, relay_used=relay_used)
+        # Allow space for both the incremental trace and the transcript, plus cleanup records.
+        trace_limit = (2048 * 1024**2 if route.owner == "soak" and route.case != "smoke"
+                       else hil_stress.MAX_BYTES if route.owner == "stress" else MAX_TAPE_BYTES)
         steps.append(dict(id=key, case=route.case, profile=profile, framework=framework, address=route.address,
+                          evidence_headroom_bytes=2 * trace_limit + MAX_TAPE_BYTES,
                           step_id=f"{profile}/{framework}/{image['sha256']}/{index:03d}/{key}",
                           owner=route.owner, procedure=route.procedure, level=route.level, **extra,
                           setup=(["identify console", "two stable reads on this member"]
@@ -909,7 +946,7 @@ def checked_standstill(console, address, timeout, prior=None, *, stop_on_motion=
             raise probe.BenchError("selected drive state read failed")
         binding = records.read_binding(sample, address, binding)
         motion = sample["state_blocks"][0]
-        if stop_on_motion and not probe.drive_reported_stopped(sample):
+        if stop_on_motion and (motion["running"] or sample["state_blocks"][2]["raw_speed"] != 0):
             stop = console.command("stop", stop_policy="fast", address=address, timeout_s=timeout)
             if not probe.stop_observed(stop):
                 raise probe.BenchError("unexpected movement, addressed stop unconfirmed")
@@ -932,7 +969,7 @@ def run_standstill(route, step, tape, publish):
     console = probe.Console(tape, clock=tape.clock, sleeper=tape.clock.sleep, on_event=publish)
     timeout, address = step["timeout_s"], route.address
     console.identify(timeout_s=timeout)
-    samples = checked_standstill(console, address, timeout)
+    samples = checked_standstill(console, address, timeout, stop_on_motion=True)
     result = {"before_ids": [s["operation_id"] for s in samples], "physical_stop": "unmeasured"}
     if route.owner == "stop":
         terminal = console.command("stop", stop_policy="fast", address=address, timeout_s=timeout)
@@ -1021,6 +1058,8 @@ def run_recorded_case(route, step, tape, out, index, image, commit):
             expected = sum(len(d["fields"]) for d in records.load_baseline()["drives"].values())
             if not expected or diff["compared"] != expected or diff["differs"] or diff["unknown"]:
                 result["baseline_problem"] = "Fresh field comparison did not match the baseline."
+        if route.wired == "11" and route.case == "L1":
+            result["files"] = trial_files(path)
     return result
 
 
@@ -1085,7 +1124,8 @@ def validate_plan(plan, inventory):
         raise ValueError("only a synthetic rehearsal plan is accepted")
     current, tapes = make_plan(plan["selection"], inventory)
     if encoded(current) != encoded(plan):
-        raise ValueError("plan fields or frozen inputs changed")
+        changed = sorted(k for k in current.keys() | plan.keys() if encoded(current.get(k)) != encoded(plan.get(k)))
+        raise ValueError("plan fields or frozen inputs changed in " + ", ".join(changed))
     return tapes
 
 
@@ -1096,6 +1136,7 @@ def describe(plan, inventory):
     for step in plan["steps"]:
         print("\n", step["step_id"], sep="")
         print("Owner", step["owner"], "Member", step["address"], "Evidence", step["level"])
+        print("Required free bytes", step["evidence_headroom_bytes"])
         print("Setup", " -> ".join(step["setup"]))
         print("Procedure", step["procedure"], "Repetitions", step["repetitions"])
         if "procedure_plan" in step:
@@ -1126,6 +1167,8 @@ def execute(plan, out, inventory):
             try:
                 row.pop("reason")
                 write_new(progress, {"step_id": step["step_id"], "plan_sha256": plan["plan_sha256"]})
+                if shutil.disk_usage(out).free < step["evidence_headroom_bytes"]:
+                    raise probe.BenchError("insufficient evidence space before step")
                 run_step(step, tape, out, index, plan, row)
                 if step["owner"] == "reads" and (
                         row["result"]["observed_probe_word"] != rows[0]["result"]["readings"][0]["raw"]):
@@ -1158,7 +1201,7 @@ def execute(plan, out, inventory):
                       source=plan["source"], image=plan["image"], physical_credit=False,
                       ok=status == 0 and len(rows) == len(plan["steps"]) and all(r["verdict"] == "PASS" for r in rows),
                       first_failed_step=next((r["step_id"] for r in rows if r["verdict"] == "FAIL"), None),
-                      steps=rows, omitted=plan["omitted"], workloads=workloads)
+                      selected=plan["selection"]["cases"], steps=rows, omitted=plan["omitted"], workloads=workloads)
         try:
             if status == 0 and report["ok"]:
                 # Persist the report before closing. An interrupted publish leaves the open marker.

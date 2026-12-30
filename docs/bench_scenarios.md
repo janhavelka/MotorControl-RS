@@ -50,6 +50,7 @@ python test/hil_campaign_test.py build/native/hil_arduino.exe build/native/hil_i
 python test/hil_campaign_test.py build/native/hil_arduino.exe build/native/hil_idf.exe --trials --replay-out build/ess20-trials
 python test/hil_campaign_test.py build/native/hil_arduino.exe build/native/hil_idf.exe --limits --replay-out build/ess20-limits
 python test/hil_campaign_test.py build/native/hil_arduino.exe build/native/hil_idf.exe --comparisons --replay-out build/ess20-comparisons
+python test/hil_campaign_test.py build/native/hil_arduino.exe build/native/hil_idf.exe --trial ESS/wb12/H4/methods-24 --replay-out build/ess20-h4
 python test/hil_campaign_test.py build/native/hil_arduino.exe build/native/hil_idf.exe --k1 --replay-out build/ess20-long
 ```
 
@@ -62,6 +63,19 @@ of evidence per framework in both capture and replay. Use local storage.
 Each selection uses its own exact executable hash. Never substitute a
 board image for a native test executable.
 
+For a single ESS trial use the exact synthetic route ID from `--list`.
+`--trial` adds the initial checks and the W0b predecessor for W0c.
+For `ESS/wb12/H9` supply one tape per `ESS/wb12/H9/choices-N` from
+0 through 11. The helper records both offsets for each choice. Each
+choice has its own trace budget, stop checks and verified restoration.
+Selecting an individual choice earns only that choice's result.
+Use the named sets for workloads and `--limits` for the separate L1 and
+S4 mode 1 runs. If capture fails, keep the nested record under `capture`.
+The helper cannot produce a positive transcript from an unsuccessful
+trial. The two owners have separate image hashes and output trees.
+The historical B08 staged case and B08v substitution remain excluded.
+Wired 19 G1 and G2 do not supply those observations.
+
 An ESS action selection starts with B01 on 1, 2 and 4, standstill on
 each, WB19 D1, WB04 H06 and three addressed stop checks. Use `relations`
 keyed by trial ID for the exact member, start word, configuration, layout
@@ -73,6 +87,9 @@ W0c requires W0b earlier in the selection. L1, PV6 and the active target
 pair each run separately after the initial checks. S4 mode 1 runs alone
 with `prior_l1` pointing to the closed L1 campaign directory for the same
 source, fixture and image. The three prior trials are checked again.
+Keep the original tapes, individual results and full L1 folder, including
+the raw session and console transcript. A missing or changed file refuses
+the follow-up. A new source revision needs a fresh rehearsal.
 Use `--limits` to reproduce that admission and its failure controls.
 The comparison selection covers H methods and choices, output timing,
 input starts, L7, signed PT, velocity, tuning and an alarm trial.
@@ -103,7 +120,11 @@ means preparation or input verification failed. Exit 2 means execution,
 grading or output retention failed. Argument syntax errors also use
 exit 2. A started-step marker, trace and any completed step records stay
 in the run directory if storage fails. An open marker means closure was
-unconfirmed. See the [case mapping and remaining work](reports/2026-12-29_ess_20.md).
+unconfirmed. Before each step the runner checks free space for the trace
+and transcript plus 64 MiB for cleanup. The plan lists the threshold in
+`evidence_headroom_bytes`. Concurrent disk use can still exhaust storage.
+Use a new selection and verified initial state for a diagnostic run.
+See the [case mapping and evidence](reports/2026-12-29_ess_20.md).
 
 Check the [current fixture state](hardware_bench.md#latest-recorded-image-and-settings).
 Drive 4 still needs [independent start-speed evidence](#selected-position-evidence)

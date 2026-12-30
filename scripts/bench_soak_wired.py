@@ -279,19 +279,26 @@ def check_group_stages(live, trial, origins, intents):
             raise probe.BenchError("stale or unbound group settling samples on drive %d" % address)
 
 
-def check_group_cleanup(live):
-    """Require fresh addressed stops on the return plan's binding before any inverse."""
-    trial = live.detail["group_trials"][-1]
+def check_group_stops(trial, stops):
+    """Match each addressed stop to the return plan and its final settling read."""
     terminal = trial["terminal"]
     last = max(trial["settling"][a]["operation_id"] for a in DRIVES)
     for address in DRIVES:
-        reply = live.snapshots["cleanup_stops"][address]
-        if (not stop_confirmed(reply, [address]) or reply.get("target") != address
+        reply = stops[address]
+        if (not isinstance(reply, dict) or not stop_confirmed(reply, [address]) or reply.get("target") != address
                 or reply.get("stop_policy") != "fast" or reply["operation_id"] <= last
                 or reply.get("generation") != terminal["binding_generation"]
                 or reply.get("host_serial") != terminal["host_serial"]):
             raise probe.BenchError("drive %d cleanup stop does not match the group plan" % address)
         last = reply["operation_id"]
+    return last
+
+
+def check_group_cleanup(live):
+    """Require fresh addressed stops on the return plan's binding before any inverse."""
+    trial = live.detail["group_trials"][-1]
+    terminal = trial["terminal"]
+    last = check_group_stops(trial, live.snapshots["cleanup_stops"])
     inputs.standstill(live, after=last, serial=terminal["host_serial"]["generation"])
 
 

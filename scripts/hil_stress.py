@@ -99,15 +99,14 @@ class Console:
 
 def check_health(sample):
     """Reject the first contaminated sample, including a stall that has ended."""
-    drv = sample.get("drv", sample)
+    drv = sample["drv"]
     stats, memory = sample["stats"], sample["memory"]
     stall = drv["usb_stall"]
     outputs = sample["bench"]
     if (not isinstance(stall, dict) or stall.get("active") is not False
             or type(stall.get("count")) is not int or stall["count"] != 0
-            or "drv" in sample and (drv.get("ok") is not True or drv["busy"] is not False
-                                    or drv["recovery_required"] is not False
-                                    or any(drv[k] != 0 for k in ("pending", "retained", "reserved")))
+            or drv.get("ok") is not True or drv["busy"] is not False or drv["recovery_required"] is not False
+            or any(type(drv[k]) is not int or drv[k] != 0 for k in ("pending", "retained", "reserved"))
             or any(type(drv[k]) is not int or drv[k] != 0 for k in (
                 "output_blocked", "output_short_writes", "input_dropped", "stop_evidence_overwritten"))
             or stats.get("ok") is not True or memory.get("ok") is not True or memory.get("valid") is not True
@@ -149,6 +148,37 @@ def grade_health(root, completed, interval, last=None, *, relays=None):
                 trace_overwritten=max(s["stats"]["trace_overwritten"] for s in samples))
 
 
+def check_profile(profile, member, position):
+    """Verify the original member, observed position and retained inverse frames."""
+    address, serial, words, binding = profile["pin"]
+    before = profile["before"]
+    if (profile["verified"] is not True or address != member or len(words) != 6 or len(before) != 6
+            or words[0] != 29 or before[0] != words[0] or profile["readback"] != words
+            or any(type(n) is not int or n <= 0 for n in (
+                serial, binding, profile["source_id"], profile["configuration_id"]))
+            or any(type(w) is not int or not 0 <= w <= 65535 for w in words + before)):
+        raise probe.BenchError("K2 profile not verified on original member")
+    changed = before != words
+    for key in ("write", "echo", "after_restore"):
+        if (key in profile) != changed:
+            raise probe.BenchError("missing or unexpected K2 inverse")
+    for key in (("standstill", "after_restore") if changed else ("standstill",)):
+        pair = profile[key]
+        if len(pair) != 2 or any(not stress.stationary(s) or s["raw_motion"] & stress.RELEASED
+                                 or s["position"] != position for s in pair):
+            raise probe.BenchError("K2 profile lacks settled position")
+    payload = b"".join(w.to_bytes(2, "big") for w in words)
+    frames = {"rx": bytes((address, 3, 12)) + payload}
+    if changed:
+        echo = bytes((address, 16, 0, 0x21, 0, 5))
+        frames.update(echo=echo, write=echo + bytes((10,)) + payload[2:])
+    for key, expected in frames.items():
+        frame = bytes.fromhex(profile[key])
+        if frame[:-2] != expected or probe.wire_crc(frame):
+            raise probe.BenchError("wrong K2 profile frame")
+    return changed
+
+
 def grade(root, spec, load):
     """Independently reconcile actual case rows, cleanup and elapsed active time."""
     data = load(root / "summary.json")
@@ -159,7 +189,9 @@ def grade(root, spec, load):
             or type(active) not in (int, float) or not math.isfinite(active) or active < 3600
             or encode(data["plan"]) != encode(spec["plan"]) or data["addresses"] != spec["addresses"]
             or type(data["completed"]) is not int or not 1 <= data["completed"] <= 10000
-            or data["rest_s"] < 0 or data["elapsed_s"] + .5 < data["rest_s"] + active
+            or any(type(data[k]) not in (int, float) or not math.isfinite(data[k]) or data[k] < 0
+                   for k in ("rest_s", "elapsed_s"))
+            or data["elapsed_s"] + .5 < data["rest_s"] + active
             or data["pauses"] or data["saturation"] or data["safety_stops"]
             or data["anomalies"] or data["usb_stalls"] or data["cleanup_errors"] or data["subdivision"]
             or data["counts"].get("cross_read", 0) <= 0 or data["usb"] != "off"
@@ -170,7 +202,7 @@ def grade(root, spec, load):
     if encode(data["relay_ops"]) != encode(expected):
         raise probe.BenchError("K2 relay accounting changed")
     by_case, by_member = Counter(), Counter()
-    last_request = peers = 0
+    last_request = peers = inverses = 0
     spent = 0.0
     with (root / "cases.jsonl").open("rb") as rows:
         for i, raw in enumerate(rows, 1):
@@ -187,7 +219,11 @@ def grade(root, spec, load):
                     or type(row["position"]) is not int or not row["read_ids"].get("state")
                     or name != "mcu_reset" and not row["operations"]
                     or (name == "stop_moving" or "interrupt" in name) and not row["stop"]
-                    or row["stop"] and row["stop"]["confirmed"] is not True):
+                    or row["stop"] and (row["stop"]["confirmed"] is not True
+                                        or row["stop"]["address"] != member
+                                        or not stress.stop_reply_matches(row["stop"]["reply"], row["stop"])
+                                        or not stress.stop_confirmed(row["stop"]["reply"], row["stop"]["terminal"],
+                                                                     member, row["stop"]["policy"]))):
                 raise probe.BenchError("wrong K2 case, address or stop")
             for operation in row["operations"]:
                 ident = operation["command_id"]
@@ -208,10 +244,8 @@ def grade(root, spec, load):
                     raise probe.BenchError("missing or stale K2 peer observation")
                 previous = ident
                 peers += 1
-            if name not in ("position_clear", "release_enable") and (
-                    not profile or profile["verified"] is not True or profile["pin"][0] != member
-                    or profile["readback"] != profile["pin"][2] or profile["readback"][0] != 29):
-                raise probe.BenchError("K2 profile not verified on original member")
+            if name not in ("position_clear", "release_enable"):
+                inverses += check_profile(profile, member, row["position"])
             if name in stress.RESET_CASES:
                 pins = row["reset_profiles"]
                 if (set(pins) != {"1", "2", "4"} or any(
@@ -228,6 +262,7 @@ def grade(root, spec, load):
         raise probe.BenchError("K2 active time differs from measured trials and gaps")
     if (set(by_case) != set(spec["plan"]["cases"]) or sum(by_case.values()) != data["completed"]
             or peers != data["counts"]["cross_read"]
+            or inverses != data["counts"].get("profile_restores", 0)
             or set(by_member) != {"1", "2", "4"} or by_member != data["per_drive"]
             or any(data["counts"].get(name) != n for name, n in by_case.items())
             or sum(by_case[k] for k in stress.RESET_CASES) != data["counts"].get("reset_interlock", 0)):

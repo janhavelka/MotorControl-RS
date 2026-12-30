@@ -153,7 +153,9 @@ CTest registers `hil_runner` for transcripts, refusals and fail-stop behavior.
 `hil_campaign` uses both native owners with fake UARTs. It checks nested
 exits, records, the fourteen wired controls, both K2 mixes, PT and
 input trials, switch choices, both S4 modes, tuning, and the separately
-declared LC57BK and TL57 read fixtures. Do not edit the checked inputs
+declared LC57BK and TL57 read fixtures. The test prepares every nested
+selector. It also checks missing member stops, settling drift, damaged
+inverse evidence and pending work in health samples. Do not edit the checked inputs
 between preparation and execution. Both modes recheck the plan. The long
 K1 replay runs separately. See the [replay commands](bench_scenarios.md#offline-hil-replay).
 The promptset tests enforce

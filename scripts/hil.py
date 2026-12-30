@@ -112,6 +112,15 @@ PROFILE_REFUSALS = {
 
 REFUSALS = {
     **rehearsal.HOLDS,
+    ("01", "B08"): "Staged 100/2000-step group trial needs a verified inverse on each original member. "
+                   "The wired 19 absolute plans do not establish that return.",
+    ("01", "B08v"): "Historical equal-profile substitution only. Preserve the three first-sample failures. "
+                    "The 5000-step observation cannot qualify staged B08.",
+    **{("10", case): "Historical experiment or recovery record. Its experimental image route was withdrawn."
+       for case in ("P1", "P2", "P3", "P4", "E1", "E2", "E3P", "P3D", "E3X", "E2R", "RB", "E3N")},
+    ("17", "P0"): "Needs the owner to disconnect the correct combined plug and witness the return.",
+    **{("17", case): "Requires controlled restart, saved baseline or proved return to the original endpoint."
+       for case in ("S1", "S2", "P2", "P3", "P4a", "P4b", "P4c", "P5", "F1", "F2", "C1", "C2", "D1", "D2")},
     ("09", "R"): "No verified selected-to-group inverse. Do not reselect after a pending write.",
     ("11", "L4"): "bench_limits.prior_l1 admits drive 4 mode 1 only for S4 after three verified L1 trials.",
     ("11", "L5b"): "Function-7 input/start conflict.",
@@ -154,6 +163,11 @@ def case_inventory(profiles):
         elif key == rehearsal.hil_soak.CAMPAIGN:
             state = "segmented synthetic workload"
             fields["segments"] = rehearsal.hil_soak.SEGMENTS
+        elif key == rehearsal.H9:
+            if not set(rehearsal.H9_CHOICES) <= rehearsal.ROUTES.keys():
+                raise ValueError("missing mandatory H9 choice")
+            state = "segmented synthetic trial"
+            fields["segments"] = rehearsal.H9_CHOICES
         elif reason:
             state = "source refusal"
         else:
@@ -172,10 +186,6 @@ def case_inventory(profiles):
             if wired == "04" and case in cases:
                 # FOLDER_SCENARIOS holds CLI selectors, not wired 04 case IDs.
                 continue
-            if wired == "10" and case != "R10":
-                reason = "Historical experiment or recovery record. Its experimental image route was withdrawn."
-            if wired == "17" and case not in ("S0", "S3"):
-                reason = "Requires controlled restart, saved baseline or proved return to the original endpoint."
             if wired in ("14", "15", "16") and not reason:
                 module = {"14": rehearsal.scenarios.bench_velocity, "15": rehearsal.scenarios.bench_tuning,
                           "16": rehearsal.scenarios.bench_alarms}[wired]
@@ -186,6 +196,9 @@ def case_inventory(profiles):
             if case == "start-speed":
                 script, filename = "bench_records", "bench_records.py"
             add(f"ESS/wb{wired}/{case}", "ESS", case, f"scripts/{filename}", script, reason)
+    for case in ("B08", "B08v"):
+        add(f"ESS/wb01/{case}", "ESS", case, "docs/reports/2026-12-20_ess_01.md", "bench_multi",
+            REFUSALS["01", case])
     for case in ("S04", "S05", "S06", "S07", "S08", "S10", "S12"):
         add(f"ESS/wb03/{case}", "ESS", case, "scripts/bench_scenarios.py", "bench_scenarios")
     for case in ("M01", "M05", "F01", "F02", "F04"):
@@ -239,7 +252,7 @@ def earlier_wired(cases):
         "01/B01": "B01/1 B01/2 B01/4", "01/B02": "wb04/H06", "01/B03": "wb04/H09",
         "01/B04": "stop-check/1 stop-check/2 stop-check/4",
         "01/B07": "02/forward/relative-positive 02/stop-normal/relative-positive 02/stop-fast/relative-positive",
-        "01/B08": "wb19/G1 wb19/G2", "01/B09": "wb04/H01", "01/B10": "wb04/H02",
+        "01/B09": "wb04/H01", "01/B10": "wb04/H02",
         "01/B12": "B01/1 wb04/H06 wb04/H01", "02/W08": "wb04/H02", "02/W09": "wb04/H06",
         "03/S02": "wb15/start-speed", "03/S13": "wb03/S07", "04/H03": "wb04/H01 wb04/H02",
         "05/M02": "wb05/M01", "05/M03": "wb05/M01", "05/M04": "wb05/M01",
