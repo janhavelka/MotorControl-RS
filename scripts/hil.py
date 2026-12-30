@@ -17,6 +17,7 @@ from bench_probe import BenchError
 from check_promptset import SOFTWARE, check
 import coverage_matrix
 import hil_candidate
+import hil_fixture
 import hil_rehearsal as rehearsal
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -361,7 +362,7 @@ def plan():
         raise ValueError("unrecognized or incomplete stage 19 admission table")
     inventory = {
         "execution_enabled": False,
-        "purpose": "Offline inventory and synthetic rehearsal. Physical admission remains closed.",
+        "purpose": "Offline inventory and rehearsal. Separate fixture selection and review required.",
         "pending_software": [i for i in SOFTWARE if states[i] != "Complete"],
         "blocked_references": [s["id"] for s in stages if s["role"] == "reference" and s["state"] == "Blocked"],
         "stages": stages,
@@ -369,6 +370,7 @@ def plan():
         "crosswalk": reviewed_cases(crosswalk_text),
         "admission_checks": required_checks,
         "rehearsal_routes": {key: vars(route) for key, route in rehearsal.ROUTES.items()},
+        "fixture_holds": hil_fixture.HOLDS,
         "profiles": {
             "ESS": {
                 "historical_evidence": {name: historical_evidence(name) for name in ("arduino", "idf")},
@@ -401,7 +403,7 @@ def plan():
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False,
                                      epilog="Rehearsal exits 0 on pass, 1 on preparation refusal, "
-                                            "or 2 on campaign failure. Hardware access is disabled.")
+                                            "or 2 on campaign failure. Only --run-fixture can access hardware.")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--plan", action="store_true", help="validate and print the offline JSON inventory")
     mode.add_argument("--list", action="store_true", help="print case IDs, runners and reasons for exclusion")
@@ -411,12 +413,24 @@ def main(argv=None):
     mode.add_argument("--rehearse", type=Path, metavar="PLAN", help="execute a frozen campaign on synthetic byte tapes")
     mode.add_argument("--stage-candidate", type=Path, metavar="INPUTS", help="record verified software inputs")
     mode.add_argument("--check-candidate", type=Path, metavar="RECORD", help="recheck all recorded software inputs")
+    mode.add_argument("--prepare-fixture", type=Path, metavar="REQUEST", help="check an operator selection offline")
+    mode.add_argument("--run-fixture", type=Path, metavar="PLAN", help="LIVE, requires separate stage 12 admission")
+    parser.add_argument("--reviewed-sha256", help="approved plan digest, required only with --run-fixture")
     parser.add_argument("--out", type=Path, help="new file for --prepare or new directory for replay or staging")
     args = parser.parse_args(argv)
-    if bool(args.out) != bool(args.prepare or args.rehearse or args.stage_candidate):
-        parser.error("--out is required with --prepare, --rehearse or --stage-candidate only")
+    if bool(args.out) != bool(args.prepare or args.rehearse or args.stage_candidate or args.prepare_fixture or args.run_fixture):
+        parser.error("--out is required only for preparation, staging or execution")
+    if bool(args.reviewed_sha256) != bool(args.run_fixture):
+        parser.error("--reviewed-sha256 is required only for --run-fixture")
     try:
         inventory = plan()
+        if args.prepare_fixture:
+            prepared = hil_fixture.prepare(rehearsal.read_json(args.prepare_fixture), inventory)
+            rehearsal.write_new(rehearsal.synthetic_output(args.out), prepared)
+            print("Fixture plan prepared offline", prepared["plan_sha256"])
+            return 0
+        if args.run_fixture:
+            return hil_fixture.execute(rehearsal.read_json(args.run_fixture), args.out, inventory, args.reviewed_sha256)
         if args.stage_candidate:
             hil_candidate.stage(args.stage_candidate, args.out, inventory)
             return 0

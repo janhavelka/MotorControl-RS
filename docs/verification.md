@@ -170,6 +170,88 @@ readiness and 18 independent of endurance cleanup. The lead verifies
 the actual evidence, CI and synchronization separately. CTest runs both
 checks.
 
+## Fixture plan review
+
+Freeze the host and both S3 images from the same checkout. Use a fresh
+output directory for each command that creates evidence. The full command
+also performs the quick checks.
+
+```text
+python scripts/verify.py --mode full --firmware all --candidate-inputs --build-dir BUILD --idf-path SDK --idf-python IDF_PYTHON
+python scripts/hil.py --stage-candidate INPUTS.json --out SOFTWARE
+python scripts/hil.py --check-candidate SOFTWARE/candidate.json
+```
+
+`INPUTS.json` contains one field, `verification`, the absolute path of
+`BUILD/summary.json`. Keep the original ZIP, build outputs, logs and
+local paths. Check the candidate file hash against the signed-off record
+before use. Changing a procedure, case, dependency pin, runner, binary or
+check log invalidates the record. The stage 21 and 12 progress rows
+can change independently. Each selection still pins its own revision.
+Rerun the affected checks and stage a new candidate after a change.
+The [stage 21 report](reports/2026-12-30_ess_21.md) gives the build,
+simulation and strict per-image checks. Keep the two empty companions
+separate from historical and simulated observations.
+
+Use the [case register](prompts/ess_driver/README.md#assignments),
+[common gates](prompts/ess_driver/COMMON.md#gates-and-live-work) and
+`hil.py --plan`. Read both `cases` and `fixture_holds`. An offline route
+may remain closed on a fixture. The simulation inputs in
+[offline replay](bench_scenarios.md#offline-hil-replay) cannot authorize
+a physical selection. Prepare a request only for a separately admitted
+fixture and image. Use local absolute file paths. Keep declarations,
+private evidence and plans out of Git.
+
+| JSON object | Required fields and checks |
+| --- | --- |
+| Request | `candidate` points to the verified candidate file, `declaration` to the operator's JSON file. `selection` is the object below. |
+| Selection | `framework` is `arduino` or `idf`. Set `fixture` to `ess`, `lc57bk` or `tl57`. Supply `cases` in order. Include the applicable `relations`, `relay_used` and `prior_l1` below. No tapes or arbitrary console commands. |
+| Declaration | Repeat `framework`, `fixture` and exact `cases`. Supply the local `date` as YYYY-MM-DD, `gate`, `authorization`, `candidate_sha256`, `installed_image_sha256` in uppercase and an `installed_image_record` path. Record how the actual installation was identified. A local binary or version response alone cannot establish that fact. |
+| Procedure | In the declaration describe `known_state`, `wiring`, `bounds`, `independent_stop`, `restore` and `abort`. Include the measured prerequisites and exact stop and return commands. Review each against the generated steps. Use G2 for stop checks and actions. G1 is limited to eligible reads. |
+| ESS | Use the candidate's `fixture.board`, `members` of `[1,2,4]`, `serial` of `115200 8N1` and actual cumulative `relay_used` for both relays in the declaration. Match those totals in workload selections. Check remaining capacity for the entire trial and cleanup. |
+| Other fixtures | Supply the separately authorized `board` object with `port`, `usb` as uppercase VID:PID and `serial` as USB serial number. Declare `members` of `[2]` and `serial` of `38400 8N1` at declaration level. Use the actual matching profile, address and serial setup. The ESS board is refused. |
+
+For ESS actions start with `ESS/B01/1,2,4`, `ESS/standstill/1,2,4`,
+`ESS/wb19/D1`, `ESS/wb04/H06`, `ESS/stop-check/1,2,4`. Expand each
+comma list into three separate IDs with the same prefix. Then select
+one action. Keep W0b before W0c and smoke before segmented K1.
+Use the exact case IDs for `relations`, including expanded K1 segments.
+Each value is the [member array](bench_scenarios.md#group-position-evidence).
+Use paths to independent records for `evidence` and, where required,
+`activation_evidence`. Verify their contents, identity, configuration,
+layout and measured minimum before approving the plan. File presence
+and a matching hash do not establish the measurement. Mode 1 S4 also
+requires `prior_l1` pointing to the separate closed fixture campaign
+with all three verified trials. The K2 comparisons remain excluded on
+the current bench because the stress client cannot reinstall the
+drive 4 qualification. Keep each Lichuan read branch separate.
+
+```text
+python scripts/hil.py --prepare-fixture REQUEST.json --out PLAN.json
+```
+
+Inspect the entire plan, including omitted cases and per-step headroom.
+The operator reviews the printed `plan_sha256` with that plan.
+Only a separate stage 12 session with the four reviewed software stages
+Complete and 12 Partial may use the following **live** entry point.
+It requires the reviewed clean revision. Never run this during G0.
+
+```text
+python scripts/hil.py --run-fixture PLAN.json --reviewed-sha256 APPROVED_DIGEST --out build/bench/YYYY-MM-DD_wb12_slug
+```
+
+The runner rechecks the inputs, creates the exclusive live-open record,
+checks the board before opening and uses one port owner at a time.
+The same case handlers and graders serve both transports. Exit 1 means
+refusal or an input or storage error. Exit 2 means campaign failure or
+invalid command syntax. Exit 0 still requires review of actual effects.
+On failure check the open record before any further work. Preserve it
+until actual state and port closure are reconciled. Never resume a
+pending write. A completed run retains the open record and closed plan
+in its folder. Use the [report template](reports/2026-12-30_ess_21.md#stage-12-report-template)
+and repeat the strict join for that image. No mode grants physical
+credit automatically.
+
 ## First release tag
 
 The existing annotated `v1.0.0` tag points to

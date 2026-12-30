@@ -300,31 +300,32 @@ def check_cleanup_failures(root, step):
         require_rejection(limits.check_recovery, limits.CASES["L6"], out)
     if "stress" in step:
         path = root / step["stress"]
-        reset = None
+        resets = {}
         plain = None
         with (path / "cases.jsonl").open("rb") as stream:
             for line in stream:
                 row = runner.decode(line)
                 if row["case"] == "plain":
                     plain = row
-                if row["case"] == "simple_boot":
-                    reset = row
-                if plain and (reset or step["case"] == "K2/standard"):
+                if row["case"] in runner.stress.RESET_CASES:
+                    resets[row["case"]] = row
+                if plain and (len(resets) == len(runner.stress.RESET_CASES) or step["case"] == "K2/standard"):
                     break
         require(plain, "no plain K2 move")
         plain["operations"][0]["terminal"] = None
         require_rejection(runner.hil_stress.check_operations, plain, 0)
         if step["case"] == "K2/extended":
-            require(reset, "no simple boot")
-            runner.hil_stress.check_reset(reset)
-            source = reset["profile"]["source_id"]
-            reset["profile"]["source_id"] = reset["reset_profiles"]["1"]["source_id"]
-            require_rejection(runner.hil_stress.check_reset, reset)
-            reset["profile"]["source_id"] = source
-            reset["reset_witness"]["4"]["functions"][0] = 7
-            require_rejection(runner.hil_stress.check_reset, reset)
-            del reset["reset_witness"]["4"]
-            require_rejection(runner.hil_stress.check_reset, reset)
+            require(set(resets) == set(runner.stress.RESET_CASES), "missing reset case")
+            for reset in resets.values():
+                runner.hil_stress.check_reset(reset)
+                source = reset["profile"]["source_id"]
+                reset["profile"]["source_id"] = reset["reset_profiles"][str(reset["address"])]["source_id"]
+                require_rejection(runner.hil_stress.check_reset, reset)
+                reset["profile"]["source_id"] = source
+                reset["reset_witness"]["4"]["functions"][0] = 7
+                require_rejection(runner.hil_stress.check_reset, reset)
+                del reset["reset_witness"]["4"]
+                require_rejection(runner.hil_stress.check_reset, reset)
         with (path / "cases.jsonl").open("rb") as stream:
             for line in stream:
                 row = runner.decode(line)
@@ -535,7 +536,7 @@ def main():
         stack.enter_context(patch.object(runner.probe, "open_port", denied))
         root = args.replay_out
         if root:
-            root = root.resolve()
+            root = runner.synthetic_output(root)
             root.mkdir(parents=True, exist_ok=False)
         else:
             root = Path(stack.enter_context(tempfile.TemporaryDirectory()))

@@ -1,10 +1,23 @@
 """Record and recheck the software inputs for the offline HIL handoff."""
 
 from pathlib import Path
+import re
+import subprocess
 import sys
 
 import coverage_matrix as coverage
 import hil_rehearsal as rehearsal
+
+
+FULL_CHECKS = (
+    "offline-contrasts", "offline-lichuan-lc57bk", "offline-lichuan-tl57",
+    "native-configure", "native-build", "native-tests",
+    "package-configure", "package-build", "package-install",
+    "source-configure", "source-build", "source-tests", "source-codec-symbols",
+    "installed-configure", "installed-build", "installed-tests", "installed-codec-symbols",
+    "platformio-version", "arduino-builds", "idf-version", "idf-app",
+    "idf-core-s3", "idf-core-s2", "idf-portable-s2",
+)
 
 
 def build_artifacts(output):
@@ -28,10 +41,19 @@ def build_artifacts(output):
                         ("read_consumer", "embedded_consumer", "codec_consumer"))))
 
 
-def build_receipt(source, output, checks):
-    if source != rehearsal.source_inputs():
-        raise ValueError("candidate source changed during verification")
+def build_receipt(source, output, checks, *, recheck=False):
+    current = rehearsal.source_inputs()
+    if source != current:
+        # AgentCore can commit a tested working tree after the build. Retain
+        # the actual build revision and require identical input bytes.
+        if (not recheck or dict(current, commit=source["commit"]) != source
+                or not re.fullmatch(r"[a-f0-9]{40}", source["commit"])
+                or subprocess.run(["git", "merge-base", "--is-ancestor", source["commit"], current["commit"]],
+                                  cwd=rehearsal.ROOT).returncode):
+            raise ValueError("candidate source changed since verification began")
     logs = {step["check"]: rehearsal.artifact(output / step["log"]) for step in checks}
+    if tuple(logs) != FULL_CHECKS or any(not log["bytes"] for log in logs.values()):
+        raise ValueError("missing full verifier checks or logs")
     return dict(source=source, artifacts=build_artifacts(output), logs=logs)
 
 
@@ -62,19 +84,17 @@ def build_payload(selection, inventory):
     summary = Path(selection["verification"]).resolve(strict=True)
     verified = rehearsal.read_json(summary)
     checks = {step["check"]: step for step in verified["checks"]}
-    required = ("native-tests", "source-tests", "installed-tests", "source-codec-symbols",
-                "installed-codec-symbols", "arduino-builds", "idf-app", "idf-core-s3",
-                "idf-core-s2", "idf-portable-s2")
     if (verified["status"] != "PASS" or verified["mode"] != "full" or verified["firmware"] != "all"
-            or len(checks) != len(verified["checks"]) or set(required) - checks.keys()
-            or any(step["exit"] != 0 for step in checks.values()) or "candidate_build" not in verified):
+            or len(checks) != len(verified["checks"]) or tuple(checks) != FULL_CHECKS
+            or any(type(step["exit"]) is not int or step["exit"] != 0 for step in checks.values())
+            or "candidate_build" not in verified):
         raise ValueError("candidate requires passing full local verification for both frameworks")
     output = summary.parent
     receipt = verified["candidate_build"]
-    if build_receipt(receipt["source"], output, checks.values()) != receipt:
+    if build_receipt(receipt["source"], output, checks.values(), recheck=True) != receipt:
         raise ValueError("verified build artifacts or logs changed")
     package = rehearsal.artifact(output / verified["package"]["file"])
-    if package["sha256"] != verified["package"]["sha256"]:
+    if package["sha256"].lower() != verified["package"]["sha256"].lower():
         raise ValueError("the verified package changed")
     artifacts = receipt["artifacts"]
     images = {
@@ -97,7 +117,9 @@ def build_payload(selection, inventory):
                    tool_versions=dict(python=verified["python"], ctest=verified["ctest"],
                                       build_logs=receipt["logs"]),
                    package=package, verifier=rehearsal.artifact(summary), stage01=maps,
-                   cases=inventory["cases"], crosswalk=inventory["crosswalk"], earlier_wired=inventory["earlier_wired"],
+                   cases=inventory["cases"], routes=inventory["rehearsal_routes"], fixture_holds=inventory["fixture_holds"],
+                   admission_checks=inventory["admission_checks"], crosswalk=inventory["crosswalk"],
+                   earlier_wired=inventory["earlier_wired"],
                    historical={name: {key: value for key, value in data.items() if key != "variants"}
                                for name, data in workload["historical_evidence"].items()},
                    fixture=rehearsal.records.FIXTURE, fixture_verified=False,
@@ -132,3 +154,4 @@ def verify(path, inventory):
             saved = rehearsal.read_json(path.parent / f"{framework}_{key}.json")
             if rehearsal.encoded(saved) != rehearsal.encoded(data):
                 raise ValueError(f"{framework}: changed candidate {key}")
+    return current["payload"]

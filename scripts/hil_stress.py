@@ -204,9 +204,10 @@ def check_reset(row):
         raise probe.BenchError("missing or invalid pre-reset K2 profile pin")
     if pins[str(row["address"])]["pin"][2] != profile["readback"]:
         raise probe.BenchError("K2 reset changed the selected drive's profile")
-    if row["case"] == "simple_boot" and not (
-            max(p["source_id"] for p in pins.values()) < profile["source_id"] < row["operations"][0]["command_id"]):
-        raise probe.BenchError("K2 boot move lacks a fresh post-reset profile source")
+    if (type(profile["source_id"]) is not int
+            or profile["source_id"] <= max(p["source_id"] for p in pins.values())
+            or row["case"] == "simple_boot" and profile["source_id"] >= row["operations"][0]["command_id"]):
+        raise probe.BenchError("K2 lacks a fresh post-reset profile source")
 
 
 def check_operations(row, last):

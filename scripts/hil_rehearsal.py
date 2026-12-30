@@ -279,7 +279,15 @@ def source_inputs():
     digest = hashlib.sha256()
     for name in names:
         digest.update(name.encode("utf-8") + b"\0")
-        digest.update(bytes.fromhex(records.sha256_file(ROOT / name)))
+        if name == "docs/prompts/ess_driver/README.md":
+            # The two downstream progress rows report on this payload.
+            # Keep their specifications and the prerequisite reviews in scope.
+            content = (ROOT / name).read_bytes()
+            content = re.sub(rb"^\| (?:21|12) \| (?:Pending|Partial|Complete|Blocked) \| .*?$",
+                             b"", content, flags=re.M)
+            digest.update(hashlib.sha256(content).digest())
+        else:
+            digest.update(bytes.fromhex(records.sha256_file(ROOT / name)))
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT).decode().strip()
     return {"commit": head, "sha256": digest.hexdigest(), "files": len(names)}
 
@@ -440,11 +448,11 @@ class SegmentTape(Tape):
 RECORD_OWNERS = ("folder", "multi", "soak", "link", "pair")
 
 
-def setting_plan(route, relations):
+def setting_plan(route, relations, *, fixture=False):
     baseline = records.load_baseline()
     if (not isinstance(relations, list) or len(relations) != 1 or not isinstance(relations[0], dict)
-            or not str(relations[0].get("evidence")).startswith("synthetic:")):
-        raise ValueError("the ordinary start word requires one synthetic source on the same drive")
+            or str(relations[0].get("evidence")).startswith("synthetic:") == fixture):
+        raise ValueError("the ordinary start word requires one matching source on the same drive")
     entry = dict(drive=route.address, key=route.procedure, index=None, candidate=0)
     facts = {str(route.address): dict(configure={}, start_speed_relation=relations[0])}
     steps, refusal = records.plan_entry(baseline, entry, "21", facts, restore=False)
@@ -560,7 +568,7 @@ def run_setting(route, step, tape, publish):
     initial = checked_standstill(console, address, timeout, stop_on_motion=True)[-1]
     binding = records.read_binding(initial, address)
     # Check the prior and both directions again before issuing the setting.
-    plan = setting_plan(route, step["relations"])["procedure_plan"]
+    plan = setting_plan(route, step["relations"], fixture=step.get("fixture_step", False))["procedure_plan"]
     if plan != step["procedure_plan"]:
         raise probe.BenchError("changed setter plan")
     forward = plan["forward"]
@@ -586,7 +594,7 @@ def run_setting(route, step, tape, publish):
                 restoration=returned, ending=final["operation_id"], activation="unknown", persistence="unknown")
 
 
-def folder_arguments(route, image_path, commit, path, relay_used=None, relations=None, prior_l1=None):
+def folder_arguments(route, image_path, commit, path, relay_used=None, relations=None, prior_l1=None, *, fixture=False):
     common = ["--firmware", image_path, "--commit", commit, "--run-dir", str(path),
               "--image-level", "21", "--timeout", "3"]
     if route.owner == "multi":
@@ -613,22 +621,22 @@ def folder_arguments(route, image_path, commit, path, relay_used=None, relations
         if route.procedure == "velocity-jog-pv" and route.case == "C4":
             selector.insert(1, "C1")
         args = scenarios.arguments(common + ["--scenario", route.procedure, "--address", str(route.address),
-                                             *selector, *route.options], synthetic_pt=True)
+                                             *selector, *route.options], synthetic_pt=not fixture)
         if prior_l1:
             args.l1_run = Path(prior_l1["folder"])
     if route.owner == "soak" and relations is None:
         hil_soak.set_relations(args, {})
     if relations is not None:
         if not isinstance(relations, list) or not 1 <= len(relations) <= 3:
-            raise ValueError("use one synthetic relation per qualified member")
+            raise ValueError("use one relation per qualified member")
         members = {}
         for row in relations:
             address = row.get("address") if isinstance(row, dict) else None
             if (type(address) is not int or address not in (1, 2, 4) or address in members
-                    or not str(row.get("evidence")).startswith("synthetic:")
+                    or str(row.get("evidence")).startswith("synthetic:") == fixture
                     or records.needs_activation(address, row.get("raw_word"))
-                    and not str(row.get("activation_evidence")).startswith("synthetic:")):
-                raise ValueError("invalid or duplicate synthetic member evidence")
+                    and str(row.get("activation_evidence")).startswith("synthetic:") == fixture):
+                raise ValueError("invalid or duplicate member evidence")
             members[address] = row
         if route.owner == "soak":
             hil_soak.set_relations(args, members)
@@ -653,9 +661,10 @@ def folder_arguments(route, image_path, commit, path, relay_used=None, relations
     return args
 
 
-def nested_plan(route, image, commit, relay_used, relations=None, prior_l1=None):
-    path = f"2000-01-01_wb{route.wired}_rehearsal"
-    args = folder_arguments(route, image["path"], commit, path, relay_used, relations, prior_l1)
+def nested_plan(route, image, commit, relay_used, relations=None, prior_l1=None, *, run_date=None):
+    path = f"{run_date}_wb{route.wired}_campaign" if run_date else f"2000-01-01_wb{route.wired}_rehearsal"
+    args = folder_arguments(route, image["path"], commit, path, relay_used, relations, prior_l1,
+                            fixture=bool(run_date))
     baseline = records.load_baseline()
     if route.owner == "multi":
         plan = multi.scenario_record(args, image, commit, baseline)
@@ -689,37 +698,40 @@ def trial_files(folder):
     return [artifact(path) for path in sorted(folder.iterdir()) if path.is_file()]
 
 
-def prior_run(path, image, framework, source):
+def prior_run(path, image, framework, source, *, fixture=False):
     root = Path(path).resolve(strict=True)
     report = read_json(root / "campaign.json")
-    plan = read_json(root / "rehearsal-closed.json")
+    prefix = "fixture" if fixture else "rehearsal"
+    marker = root / f"{prefix}-closed.json"
+    plan = read_json(marker)
     last = report["steps"][-1]
     original = plan.pop("plan_sha256")
     index = len(plan["steps"])
-    if (report["mode"] != "synthetic" or report["fixture"] != "sim-ess" or report["framework"] != framework
+    if (report["mode"] != ("fixture" if fixture else "synthetic")
+            or report["fixture"] != ("ess" if fixture else "sim-ess") or report["framework"] != framework
             or report["physical_credit"] is not False or report["run"] != root.name
             or last["record"] != f"{index:03d}/{plan['steps'][-1]['record']}"
             or encoded(last) != encoded(read_json(root / f"{index:03d}.result.json"))
             or report["image"] != image or report["source"] != source or report["ok"] is not True
             or original != hashlib.sha256(encoded(plan)).hexdigest() or report["plan_sha256"] != original
             or any(plan[k] != report[k] for k in ("framework", "fixture", "source", "image", "mode", "profile"))
-            or (root / "rehearsal-open.json").exists() or len(report["steps"]) != len(plan["steps"])
+            or (root / f"{prefix}-open.json").exists() or len(report["steps"]) != len(plan["steps"])
             or any(r["verdict"] != "PASS" or r["transport_closed"] is not True or r["step_id"] != s["step_id"]
                    or r["id"] != s["id"] for r, s in zip(report["steps"], plan["steps"]))
             or last["id"] != "ESS/wb11/L1"
             or last["verdict"] != "PASS" or last["step_id"] != plan["steps"][-1]["step_id"]):
-        raise ValueError("S4 requires a separate completed L1 rehearsal on this image")
+        raise ValueError("S4 requires a separate completed L1 campaign on this image")
     folder = (root / last["record"]).resolve(strict=True)
     if not folder.is_relative_to(root):
         raise ValueError("prior record outside its campaign")
     if (last["result"].get("files") != trial_files(folder)
             or any(encoded(row) != encoded(read_json(root / f"{i:03d}.result.json"))
-                   or artifact(step["tape"]["path"]) != dict(step["tape"], sha256=step["tape"]["sha256"].upper())
+                   or (not fixture and artifact(step["tape"]["path"]) != dict(step["tape"], sha256=step["tape"]["sha256"].upper()))
                    for i, (row, step) in enumerate(zip(report["steps"], plan["steps"]), 1))):
         raise ValueError("prior L1 inputs or evidence changed")
     return dict(folder=str(folder), result=artifact(root / f"{index:03d}.result.json"),
                 inputs=last["result"]["files"],
-                report=artifact(root / "campaign.json"), plan=artifact(root / "rehearsal-closed.json"))
+                report=artifact(root / "campaign.json"), plan=artifact(marker))
 
 
 def profile_authorization(fixture, image, cases):
@@ -727,17 +739,20 @@ def profile_authorization(fixture, image, cases):
                 image=image, cases=cases, scope="synthetic reads only")
 
 
-def make_plan(selection, inventory):
-    if not isinstance(selection, dict) or set(selection) - {"relay_used", "relations", "authorization", "prior_l1"} != {
-            "fixture", "framework", "image", "cases", "tapes"}:
+def make_plan(selection, inventory, *, admission=None):
+    fields = {"fixture", "framework", "image", "cases"}
+    if not admission:
+        fields.add("tapes")
+    if not isinstance(selection, dict) or set(selection) - {"relay_used", "relations", "authorization", "prior_l1"} != fields:
         raise ValueError("selection needs fixture, framework, image, cases and tapes")
     fixture, framework = selection["fixture"], selection["framework"]
-    if not isinstance(fixture, str) or fixture not in FIXTURES or framework not in FRAMEWORKS:
-        raise ValueError("unknown synthetic fixture or framework")
+    fixtures = {k.removeprefix("sim-"): v for k, v in FIXTURES.items()} if admission else FIXTURES
+    if not isinstance(fixture, str) or fixture not in fixtures or framework not in FRAMEWORKS:
+        raise ValueError("unknown fixture or framework")
     if any(n in inventory["pending_software"] for n in (7, 19)):
         raise ValueError("reviewed stages 07 and 19 must precede rehearsal")
-    profile = FIXTURES[fixture]
-    ids, paths = selection["cases"], selection["tapes"]
+    profile = fixtures[fixture]
+    ids, paths = selection["cases"], selection.get("tapes", {})
     if (not isinstance(ids, list) or not 1 <= len(ids) <= MAX_CASES or
             not all(isinstance(k, str) for k in ids) or len(set(ids)) != len(ids)):
         raise ValueError("select distinct cases and one tape for each case")
@@ -751,7 +766,7 @@ def make_plan(selection, inventory):
         raise ValueError("select K1 with all fourteen segments")
     if hil_soak.CONTROLS[-1] in ids and ids[-1] != hil_soak.CONTROLS[-1]:
         raise ValueError("end the selection after the PT control and carry forward measured relay totals")
-    if not isinstance(paths, dict) or set(paths) != set(ids) or len(set(ids)) != len(ids):
+    if not isinstance(paths, dict) or (not admission and set(paths) != set(ids)) or len(set(ids)) != len(ids):
         raise ValueError("select distinct cases and one tape for each case")
     relations = selection.get("relations", {})
     if not isinstance(relations, dict) or relations.keys() - set(ids):
@@ -802,7 +817,7 @@ def make_plan(selection, inventory):
     image = artifact(selection["image"])
     if not image["bytes"]:
         raise ValueError("empty image artifact")
-    if profile != "ESS":
+    if profile != "ESS" and not admission:
         if encoded(selection.get("authorization")) != encoded(profile_authorization(fixture, image["sha256"], ids)):
             raise ValueError("require separate authorization for this synthetic fixture, model, image and case list")
     elif "authorization" in selection:
@@ -812,29 +827,33 @@ def make_plan(selection, inventory):
     if (mode_one in ids) != ("prior_l1" in selection) or (
             mode_one in ids and ids != [*required, mode_one]):
         raise ValueError("S4 mode 1 runs alone after a separate verified L1 campaign")
-    prior = prior_run(selection["prior_l1"], image, framework, source) if mode_one in ids else None
+    prior = prior_run(selection["prior_l1"], image, framework, source, fixture=bool(admission)) if mode_one in ids else None
     steps, tapes = [], []
     remaining = MAX_TAPE_BYTES
     for index, key in enumerate(ids, 1):
         route = ROUTES[key]
-        path = Path(paths[key]).resolve(strict=True)
         identity = dict(route=key, framework=framework, fixture=fixture, image=image["sha256"])
-        if key in hil_soak.SEGMENTS:
+        if admission:
+            tape = None
+        elif key in hil_soak.SEGMENTS:
+            path = Path(paths[key]).resolve(strict=True)
             if path.stat().st_size > 512 * 1024**2:
                 raise ValueError("oversized K1 recording")
             tape = artifact(path)
             tapes.append(SegmentTape(tape, **identity))
         else:
+            path = Path(paths[key]).resolve(strict=True)
             raw = read_bounded(path, remaining)
             remaining -= len(raw)
             tape = {"path": str(path), "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw)}
             adapter = hil_stress.Console if route.owner == "stress" else Tape
             tapes.append(adapter(raw, **identity))
         extra = (nested_plan(route, image, source["commit"], relay_used if route.owner == "soak" else None,
-                             relations.get(key), prior if key == mode_one else None)
+                             relations.get(key), prior if key == mode_one else None,
+                             run_date=admission["date"] if admission else None)
                  if route.owner in RECORD_OWNERS else {})
         if route.owner == "setting":
-            extra = setting_plan(route, relations.get(key))
+            extra = setting_plan(route, relations.get(key), fixture=bool(admission))
         if route.owner == "target":
             extra = dict(procedure_plan=target_plan(route.address))
         if route.owner == "phase":
@@ -864,21 +883,27 @@ def make_plan(selection, inventory):
                                  if route.owner == "stop" else ["identify console"]),
                           cleanup=["release retained result", "close synthetic transport"],
                           repetitions=B01_COUNT if route.case == "B01" else 1, timeout_s=3, tape=tape))
-    normalized = dict(fixture=fixture, framework=framework, image=image["path"], cases=selected,
-                      tapes={s["id"]: s["tape"]["path"] for s in steps})
+    normalized = dict(fixture=fixture, framework=framework, image=image["path"], cases=selected)
+    if not admission:
+        normalized["tapes"] = {s["id"]: s["tape"]["path"] for s in steps}
     if uses_relays:
         normalized["relay_used"] = relay_used
     if relations:
         normalized["relations"] = relations
     if prior:
         normalized["prior_l1"] = str(Path(selection["prior_l1"]).resolve())
-    if profile != "ESS":
+    if profile != "ESS" and not admission:
         normalized["authorization"] = selection["authorization"]
     plan = dict(schema=2, mode="synthetic", fixture=fixture, profile=profile, framework=framework,
                 image=image, steps=steps, source=source, selection=normalized, live_authorized=False,
                 omitted=[dict(info, id=key, reason=info["reason"] or "Not selected for this run.")
                          for key, info in inventory["cases"].items()
                          if info["profile"] == profile and key not in ids and key not in selected])
+    if admission:
+        plan.update(mode="fixture", admission=admission)
+        for step in steps:
+            step.pop("tape")
+            step.update(fixture_step=True, cleanup=["release retained result", "verify cleanup", "close port"])
     return {**plan, "plan_sha256": hashlib.sha256(encoded(plan)).hexdigest()}, tapes
 
 
@@ -1022,7 +1047,8 @@ def grade_smoke(path, relay_used):
 
 def run_recorded_case(route, step, tape, out, index, image, commit):
     path = out / f"{index:03d}" / step["record"]
-    args = folder_arguments(route, image["path"], commit, path, step["relay_used"], step["relations"], step["prior_l1"])
+    args = folder_arguments(route, image["path"], commit, path, step["relay_used"], step["relations"], step["prior_l1"],
+                            fixture=step.get("fixture_step", False))
     opened = False
 
     def board(port):
@@ -1166,7 +1192,14 @@ def execute(plan, out, inventory):
     """Never open a port. A failed step halts the campaign and leaves its evidence."""
     tapes = validate_plan(plan, inventory)
     out = synthetic_output(out)
-    marker = out / "rehearsal-open.json"
+    return run_campaign(plan, out, tapes)
+
+
+def run_campaign(plan, out, tapes):
+    """Run validated steps in order, preserving the first failure and every unreached step."""
+    prefix = "fixture" if plan["mode"] == "fixture" else "rehearsal"
+    marker = out / f"{prefix}-open.json"
+    closed = out / f"{prefix}-closed.json"
     try:
         out.mkdir(parents=True, exist_ok=False)
         write_new(marker, plan)
@@ -1216,7 +1249,7 @@ def execute(plan, out, inventory):
                 break
     finally:
         report = dict(schema=2, run=out.name, fixture=plan["fixture"], framework=plan["framework"],
-                      profile=plan["profile"], mode="synthetic", plan_sha256=plan["plan_sha256"],
+                      profile=plan["profile"], mode=plan["mode"], plan_sha256=plan["plan_sha256"],
                       source=plan["source"], image=plan["image"], physical_credit=False,
                       ok=status == 0 and len(rows) == len(plan["steps"]) and all(r["verdict"] == "PASS" for r in rows),
                       first_failed_step=next((r["step_id"] for r in rows if r["verdict"] == "FAIL"), None),
@@ -1227,7 +1260,7 @@ def execute(plan, out, inventory):
                 pending = out / "campaign.pending.json"
                 write_new(pending, report)
                 try:
-                    marker.rename(out / "rehearsal-closed.json")
+                    marker.rename(closed)
                 except OSError as error:
                     report.update(ok=False, close_error=str(error))
                     status = 2
@@ -1236,7 +1269,7 @@ def execute(plan, out, inventory):
                     try:
                         pending.rename(out / "campaign.json")
                     except OSError:
-                        (out / "rehearsal-closed.json").rename(marker)
+                        closed.rename(marker)
                         raise
             else:
                 write_new(out / "campaign.json", report)

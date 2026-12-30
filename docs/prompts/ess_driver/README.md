@@ -135,7 +135,7 @@ Record later physical results in 12 with the original case IDs.
 | 11 | Blocked | [28 December independent review](../../reports/2026-12-28_ess_11.md#independent-review-findings) · Offline checks passed. G2 needs drive 4 minimum rpm and activation evidence for word 30 on the exact layout, a compatible image and fresh per-member checks. L9 stays plan-only. |
 | 19 | Complete | [29 December independent review](../../reports/2026-12-28_ess_19.md#independent-review) · G0 only. Return, stop, inverse and PT controls passed. Drive 4 word 30 still needs independent minimum rpm and activation evidence. [Inputs for 20](../../reports/2026-12-28_ess_19.md#inputs-for-stage-20). |
 | 20 | Complete | [30 December independent review](../../reports/2026-12-29_ess_20.md#current-g0-evidence) · G0 only. Both simulated owners exercised success and failure, segmented K1, both K2 mixes and separate profile fixtures. Keep exclusions and failed observations. Candidate verification remains with 21. |
-| 21 | Partial | [30 December candidate verification](../../reports/2026-12-30_ess_21.md) · G0 only. Stage 12 stays closed. |
+| 21 | Partial | [30 December independent review](../../reports/2026-12-30_ess_21.md#independent-review-of-89e3984) · G0. Rechecking the candidate receipt, both reset cases and the fixture gates. Stage 12 stays closed. |
 | 12 | Pending | Physical campaign, exclusions and image-specific workload results |
 
 ## How to read old records

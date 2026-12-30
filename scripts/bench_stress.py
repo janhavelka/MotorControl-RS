@@ -903,10 +903,15 @@ class Run:
             raise Anomaly("PROFILE_BINDING", config)
         return config, before, view
 
-    def prepare(self, *, expected_words=None):
+    def prepare(self, *, after_reset=False):
         config, before, view = self.checked_profile()
-        if expected_words is not None and tuple(view["original"]) != expected_words:
-            raise Anomaly("PROFILE_CHANGED", {"before_reset": expected_words, "after_reset": view["original"]})
+        if after_reset:
+            original = self.reset_profiles[self.address]["pin"][2]
+            if tuple(view["original"]) != original:
+                raise Anomaly("PROFILE_CHANGED", {"before_reset": original, "after_reset": view["original"]})
+            if (type(self.profile_source) is not int or
+                    any(self.profile_source <= pin["source_id"] for pin in self.reset_profiles.values())):
+                raise Anomaly("PROFILE_SOURCE", "stale post-reset read")
         # This standalone tool has no input for the independent activation witness.
         if records.needs_activation(self.address, view["original"][0]):
             raise Anomaly("PROFILE_READINESS", "drive 4 word 30 needs independent minimum and activation evidence")
@@ -1354,7 +1359,7 @@ class Run:
         self.console.send("debug " + self.args.debug, 3.0)
         self.after_reset()
         self.console.pump(0.3)
-        self.read("config")
+        self.prepare(after_reset=True)
         self.settle(self.duration(3000, 60) + 3)  # Keep the original observation window.
         after = self.state()
         if not stationary(after):
@@ -1421,11 +1426,10 @@ class Run:
             raise Anomaly("BOOT_ZERO", "the boot zero belongs to node 1")
         self.select(1)  # The firmware sets its boot zero only for the startup drive.
         self.reset_witness = self.reset_interlock()
-        original = self.reset_profiles[1]["pin"][2]
         self.console.reset_mcu()
         self.console.send("debug " + self.args.debug, 3.0)
         self.after_reset()
-        self.prepare(expected_words=original)
+        self.prepare(after_reset=True)
         ramps = self.simple_ramps()
         zero = self.state()["position"]
         for target in sorted([self.random.randrange(-3000, 3000), self.random.randrange(-3000, 3000)]) + [0]:

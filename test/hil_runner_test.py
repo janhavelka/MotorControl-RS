@@ -144,16 +144,70 @@ class CampaignTest(unittest.TestCase):
             self.assertEqual({row["verdict"] for row in maps["matrix"]["rows"]}, {"NOT_RUN"})
             self.assertTrue(any(row["historical"] for row in maps["matrix"]["rows"]))
 
+    def test_fixture_plan_is_separate_locked_and_exclusive(self):
+        fixture = hil.hil_fixture
+        image = rehearsal.artifact(self.image)
+        declaration = self.root / "declaration.json"
+        cases = list(rehearsal.REQUIRED["ESS"])
+        selection = dict(framework="arduino", fixture="ess", cases=cases)
+        request = dict(candidate=str(self.image), declaration=str(declaration), selection=selection)
+        today = fixture.date.today().isoformat()
+        installation = self.root / "installed.txt"
+        installation.write_text(image["sha256"])
+        facts = dict(**selection, date=today, candidate_sha256=image["sha256"], installed_image_sha256=image["sha256"],
+                     installed_image_record=str(installation), board=rehearsal.records.FIXTURE["board"],
+                     members=[1, 2, 4], serial="115200 8N1", authorization="test", gate="G1",
+                     known_state="test", wiring="test", bounds="test", independent_stop="test",
+                     restore="test", abort="test", relay_used=rehearsal.RELAY_FLOOR)
+        rehearsal.write_new(declaration, facts)
+        out = self.root / (today + "_wb12_test")
+        marker = self.root / "live-open.md"
+        with patch.object(fixture.hil_candidate, "verify", return_value=dict(images={"arduino": image})), \
+                patch.object(rehearsal.records, "DEFAULT_RUN_ROOT", self.root):
+            plan = fixture.prepare(request, self.inventory)
+            self.assertTrue(all("tape" not in step for step in plan["steps"]))
+            with self.assertRaises(ValueError):
+                rehearsal.validate_plan(plan, self.inventory)
+            with self.assertRaisesRegex(ValueError, "locked"):
+                fixture.execute(plan, out, dict(self.inventory, pending_software=[21]), plan["plan_sha256"])
+            self.assertFalse(marker.exists())
+            for key, reason in fixture.HOLDS.items():
+                with self.subTest(key=key), self.assertRaises(ValueError) as error:
+                    fixture.prepare(dict(request, selection=dict(selection, cases=cases+[key])), self.inventory)
+                self.assertIn(reason, str(error.exception))
+            ready = dict(self.inventory, pending_software=[], stages=[dict(id=12, state="Partial")])
+            with self.assertRaisesRegex(ValueError, "inputs changed"):
+                fixture.execute(plan, out, ready, "0"*64)
+            with patch.object(rehearsal.records, "source_commit", return_value=plan["source"]["commit"]), \
+                    patch.object(rehearsal.records, "check_board") as board:
+                marker.write_text("unresolved")
+                with self.assertRaises(FileExistsError):
+                    fixture.execute(plan, out, ready, plan["plan_sha256"])
+                board.assert_not_called()
+                self.assertEqual(marker.read_text(), "unresolved")
+                marker.unlink()
+                tapes = []
+                for key in cases:
+                    tape = rehearsal.Tape.__new__(rehearsal.Tape)
+                    tape.initialize(exchanges(key))
+                    tapes.append(tape)
+                with patch.object(rehearsal.probe, "open_port", side_effect=tapes):
+                    self.assertEqual(fixture.execute(plan, out, ready, plan["plan_sha256"]), 0)
+                self.assertEqual(board.call_count, 3)
+                self.assertTrue(all(t.closed and t.complete() for t in tapes))
+                self.assertTrue((out / marker.name).is_file())
+                self.assertFalse(rehearsal.read_json(out / "campaign.json")["physical_credit"])
+                declaration.write_bytes(rehearsal.encoded(dict(facts, abort="different")))
+                with self.assertRaisesRegex(ValueError, "inputs changed"):
+                    fixture.execute(plan, out, ready, plan["plan_sha256"])
+
     def test_candidate_rejects_stale_verifier_and_changed_artifacts(self):
         candidate = hil.hil_candidate
         summary = self.root / "summary.json"
-        checks = [dict(check=name, exit=0, log=name + ".log") for name in
-                  ("native-tests", "source-tests", "installed-tests", "source-codec-symbols",
-                   "installed-codec-symbols", "arduino-builds", "idf-app", "idf-core-s3",
-                   "idf-core-s2", "idf-portable-s2")]
+        checks = [dict(check=name, exit=0, log=name + ".log") for name in candidate.FULL_CHECKS]
         package = rehearsal.artifact(self.image)
         document = dict(status="PASS", mode="full", firmware="all", checks=checks,
-                        package=dict(file=self.image.name, sha256=package["sha256"]),
+                        package=dict(file=self.image.name, sha256=package["sha256"].lower()),
                         python="test python", ctest="test ctest")
         selection = dict(verification=str(summary))
         rehearsal.write_new(summary, document)
@@ -171,6 +225,19 @@ class CampaignTest(unittest.TestCase):
             document["candidate_build"] = candidate.build_receipt(source, self.root, checks)
             summary.write_bytes(rehearsal.encoded(document))
             self.assertEqual(candidate.build_payload(selection, self.inventory)["payload"]["images"]["arduino"], package)
+            self.image.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "package changed"):
+                candidate.build_payload(selection, self.inventory)
+            self.image.write_bytes(b"synthetic console image identity")
+            with self.assertRaisesRegex(ValueError, "reviewed G0"):
+                candidate.build_payload(selection, dict(self.inventory, pending_software=[20]))
+            with self.assertRaisesRegex(ValueError, "missing full verifier"):
+                candidate.build_receipt(source, self.root, checks[1:])
+            with patch.object(rehearsal, "source_inputs", return_value=dict(source, commit="0" * 40)):
+                with self.assertRaisesRegex(ValueError, "source changed"):
+                    candidate.build_receipt(source, self.root, checks)
+                with patch.object(candidate.subprocess, "run", return_value=SimpleNamespace(returncode=0)):
+                    self.assertEqual(candidate.build_receipt(source, self.root, checks, recheck=True)["source"], source)
             with patch.object(rehearsal, "source_inputs", return_value=dict(source, sha256="stale")):
                 with self.assertRaisesRegex(ValueError, "source changed"):
                     candidate.build_payload(selection, self.inventory)
