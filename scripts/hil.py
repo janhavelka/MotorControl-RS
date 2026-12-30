@@ -205,12 +205,20 @@ def case_inventory(profiles):
         add(f"ESS/wb05/{case}", "ESS", case, "scripts/bench_scenarios.py", "bench_scenarios")
     add("ESS/15/active-pair", "ESS", "active-pair", "docs/ess_pair_writes.md#stage-12-offline-plan-for-g2",
         "bench_probe", member=1)
-    for key, route in rehearsal.ROUTES.items():
-        if route.owner == "phase":
-            add(key, route.profile, route.case, "scripts/bench_motion.py", "bench_motion", member=route.address)
+    # Keep required comparisons independent of the dispatcher under review.
+    add("ESS/wb01/B05", "ESS", "B05", "scripts/bench_motion.py", "bench_motion", member=1)
+    for phase in ("forward", "stop-normal", "stop-fast"):
+        for form in ("relative", "absolute"):
+            for direction in ("positive", "negative"):
+                add(f"ESS/02/{phase}/{form}-{direction}", "ESS", phase,
+                    "scripts/bench_motion.py", "bench_motion", member=1)
     for key, route in rehearsal.VARIANTS.items():
         parent = key.rsplit("/", 1)[0]
         add(key, route.profile, route.case, rows[parent]["source"], rows[parent]["runner"], variant_of=parent)
+    for key, reason in rehearsal.VARIANT_REFUSALS.items():
+        parent = key.rsplit("/", 1)[0]
+        source = rows[parent]
+        add(key, source["profile"], source["case"], source["source"], source["runner"], reason, variant_of=parent)
     for key in rehearsal.hil_soak.CONTROLS:
         add(key, "ESS", rehearsal.ROUTES[key].case, "scripts/bench_soak_wired.py", "bench_soak_wired",
             workload_credit=False)

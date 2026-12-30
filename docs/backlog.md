@@ -1,8 +1,9 @@
 # MotorControl-RS findings and qualification backlog
 
 The [software queue](prompts/ess_driver/README.md#where-to-start) has
-completed [07](reports/2026-12-28_ess_07.md#independent-review) and
-[19](reports/2026-12-28_ess_19.md#independent-review) at G0.
+completed [07](reports/2026-12-28_ess_07.md#independent-review),
+[19](reports/2026-12-28_ess_19.md#independent-review) and
+[20](reports/2026-12-29_ess_20.md#current-g0-evidence) at G0.
 The tuning and output paths now retain their original restore sources.
 Drive 4 word 30 still needs independent minimum rpm and activation
 evidence. The [stage 20 inputs](reports/2026-12-28_ess_19.md#inputs-for-stage-20)
@@ -12,8 +13,8 @@ standstill, addressed stops, the ordinary start setter, group cases,
 and K1 and K2 accounting offline. Keep the staged B08 and B08v evidence
 separate. Recheck each H9 choice at both offsets on the candidate.
 Require verified same-member inverses, fresh stops and original health
-samples for every workload. Require successful
-20 before candidate verification in 21. Earlier assignments
+samples for every workload. Stage 21 must repeat the checks on the
+candidate. Keep the S5 release reason and WB09 timing gaps open. Earlier assignments
 remain case references with dated results. Only the [final campaign](prompts/ess_driver/12_qualification.md)
 can run admitted physical cases, with separate evidence for each profile.
 

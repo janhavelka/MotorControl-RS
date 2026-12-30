@@ -1346,7 +1346,7 @@ class Run:
         self.closing_case = True
         self.finish_profile(before["position"])
         self.closing_case = False
-        self.reset_interlock()
+        self.reset_witness = self.reset_interlock()
         self.console.reset_mcu()
         self.t0 = self.timer.time()
         self.console.send("debug " + self.args.debug, 3.0)
@@ -1418,7 +1418,7 @@ class Run:
         if 1 not in getattr(self, "addresses", [1]):
             raise Anomaly("BOOT_ZERO", "the boot zero belongs to node 1")
         self.select(1)  # The firmware sets its boot zero only for the startup drive.
-        self.reset_interlock()
+        self.reset_witness = self.reset_interlock()
         self.console.reset_mcu()
         self.console.send("debug " + self.args.debug, 3.0)
         self.after_reset()
@@ -2095,6 +2095,7 @@ class Run:
             name = self.active_case = self.random.choices(names, weights)[0]
             self.operations = []
             self.peer_reads = []
+            self.reset_witness = None
             self.read_ids = {}
             # The preceding case has verified every stop and returned all sources.
             self.stops = {}
@@ -2124,6 +2125,7 @@ class Run:
                                profile=(self.profile_checks.get(self.address)
                                         if name not in ("home", "position_clear", "release_enable") else None),
                                reset_profiles=self.reset_profiles if name in RESET_CASES else None,
+                               reset_witness=self.reset_witness,
                                read_ids=self.read_ids, peer_reads=self.peer_reads,
                                home=self.home_pins.get(self.address) if name == "home" else None)
                     with (self.out / "cases.jsonl").open("a", encoding="utf-8") as log:

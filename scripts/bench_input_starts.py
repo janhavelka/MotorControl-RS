@@ -1664,6 +1664,11 @@ def matched_group_stop(trial):
             or not stop_confirmed(terminal, DRIVES) or terminal.get("stop_policy") != trial.get("policy")
             or terminal["operation_id"] <= trial["session_id"]):
         return False
+    return matched_stop_members(members, terminal)
+
+
+def matched_stop_members(members, terminal):
+    """Compare the arm results with a confirmed group stop, including each member ID."""
     ids = {m["address"]: m["operation_id"] for m in terminal["members"]}
     for member in members:
         operation = ids[member["address"]]

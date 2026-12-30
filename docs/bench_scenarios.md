@@ -75,6 +75,10 @@ The helper cannot produce a positive transcript from an unsuccessful
 trial. The two owners have separate image hashes and output trees.
 The historical B08 staged case and B08v substitution remain excluded.
 Wired 19 G1 and G2 do not supply those observations.
+WB09 A11e also stays excluded. The reference console cannot correlate
+switch time with position and following error. Keep both +100 failures.
+WB05 F01 retains the three filter 100 IDs as preparation refusals.
+The checked setter rejects 100. See [wired 05 N01](reports/2026-11-19_wired_bench_05_status_mapping_input_timing.md).
 
 An ESS action selection starts with B01 on 1, 2 and 4, standstill on
 each, WB19 D1, WB04 H06 and three addressed stop checks. Use `relations`
@@ -113,6 +117,12 @@ smoke. K2 uses the stress client's typed request and reply stream with
 a simulated clock, separate RAM and simulated reset events. The two
 one-hour comparison mixes exclude home. The workload grader checks
 health samples, stations, reset interlocks, completion and restoration.
+Each reset case retains the input assignments and both stopped samples
+for all three members in `reset_witness`. Check this separately from
+`reset_profiles` and the selected member's profile. Inspect each segment's
+`trace_overwritten` counter in the health result. The controller ring
+can wrap during a long run. A complete host transcript cannot recover
+missing controller observations or establish electrical timing.
 Report the first failure even when a fresh diagnostic run succeeds.
 
 Rehearsal exit 0 means the selected synthetic steps completed. Exit 1
@@ -1008,6 +1018,10 @@ each relay on stopped drives. L5a requires the matching terminal refusal,
 operation ID zero and the same decoded traffic count before and after
 each sign of move and velocity. On unexpected admission send the fast
 stop before collecting the start result. End the trial.
+L6 delays the limit pulse for one second after acceptance. After release,
+watch each 1000-step follow-up from acceptance. Each direction requires
+both the toward and away moves, a RUNNING sample, a confirmed endpoint
+and continuous position evidence on the same drive.
 L9 is plan-only. The plan reports a refusal and live execution stops
 before port access. Require readiness and verified restoration of each
 member's original six words, including on abort.

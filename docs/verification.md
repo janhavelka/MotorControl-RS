@@ -155,7 +155,11 @@ exits, records, the fourteen wired controls, both K2 mixes, PT and
 input trials, switch choices, both S4 modes, tuning, and the separately
 declared LC57BK and TL57 read fixtures. The test prepares every nested
 selector. It also checks missing member stops, settling drift, damaged
-inverse evidence and pending work in health samples. Do not edit the checked inputs
+inverse evidence and pending work in health samples. K1 checks the original
+arm results, PT readbacks, layout and stopped pairs before and after
+restoration. K2 checks command terminals and retains the three-station
+interlock for each simulated reset. Keep controller trace losses visible.
+Do not edit the checked inputs
 between preparation and execution. Both modes recheck the plan. The long
 K1 replay runs separately. See the [replay commands](bench_scenarios.md#offline-hil-replay).
 The promptset tests enforce

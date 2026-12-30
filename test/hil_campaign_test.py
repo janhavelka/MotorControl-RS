@@ -292,8 +292,34 @@ def require_rejection(check, *values):
 
 def check_cleanup_failures(root, step):
     """Damage in-memory copies only. Keep the successful raw evidence unchanged."""
+    if step["id"] == "ESS/wb11/L6":
+        limits = runner.scenarios.bench_lim
+        out = runner.read_json(root / step["record"] / "limits.json")["cases"]["L6"]
+        limits.check_recovery(limits.CASES["L6"], out)
+        out["trials"][-1]["follow"].pop()
+        require_rejection(limits.check_recovery, limits.CASES["L6"], out)
     if "stress" in step:
         path = root / step["stress"]
+        reset = None
+        plain = None
+        with (path / "cases.jsonl").open("rb") as stream:
+            for line in stream:
+                row = runner.decode(line)
+                if row["case"] == "plain":
+                    plain = row
+                if row["case"] == "simple_boot":
+                    reset = row
+                if plain and (reset or step["case"] == "K2/standard"):
+                    break
+        require(plain, "no plain K2 move")
+        plain["operations"][0]["terminal"] = None
+        require_rejection(runner.hil_stress.check_operations, plain, 0)
+        if step["case"] == "K2/extended":
+            require(reset, "no simple boot")
+            reset["reset_witness"]["4"]["functions"][0] = 7
+            require_rejection(runner.hil_stress.check_reset, reset)
+            del reset["reset_witness"]["4"]
+            require_rejection(runner.hil_stress.check_reset, reset)
         with (path / "cases.jsonl").open("rb") as stream:
             for line in stream:
                 row = runner.decode(line)
@@ -310,6 +336,38 @@ def check_cleanup_failures(root, step):
             health = runner.decode(stream.readline())
         health["drv"]["pending"] = 1
         require_rejection(runner.hil_stress.check_health, health)
+    if step["case"] == "group_stop_armed":
+        with (root / step["record"] / "cases.jsonl").open("rb") as stream:
+            raw = stream.readline()
+        for field in ("after", "arms", "writes", "stops", "stop_id"):
+            row = runner.decode(raw)
+            if field == "stops":
+                row["group_stops"].pop()
+            elif field == "stop_id":
+                row["start_case"]["arms"][0]["results"][1]["stop_id"] = 0
+            else:
+                row["start_case"][field] = {} if field == "after" else []
+            require_rejection(runner.hil_soak.observation, row["case"], row)
+    if step["case"] == "pt_trigger":
+        with (root / step["record"] / "cases.jsonl").open("rb") as stream:
+            raw = stream.readline()
+        for field in ("after", "writes", "stops", "terminal"):
+            row = runner.decode(raw)
+            detail = row["pt_case"]
+            if field == "stops":
+                detail["snapshots"]["pt_stops"].pop()
+            elif field == "terminal":
+                detail["trial"]["run"]["session"]["members"][0]["result"]["completion"] = "unknown"
+            else:
+                detail["cleanup"][0][field] = {} if field == "after" else []
+            require_rejection(runner.hil_soak.observation, row["case"], row)
+    if step["id"] == "ESS/workload/smoke":
+        with (root / step["record"] / "cases.jsonl").open("rb") as stream:
+            row = runner.decode(stream.readline())
+        row["stopped_before_restore"]["1"][0]["speed"] = 100
+        require_rejection(runner.hil_soak.ending_states, row)
+        del row["layout"]["4"]
+        require_rejection(runner.hil_soak.check_layout, row, runner.records.load_baseline())
     if step["id"] == "ESS/workload/control/group_stop_fast":
         path = root / step["record"]
         with (path / "cases.jsonl").open("rb") as stream:
@@ -342,7 +400,7 @@ def campaign(root, framework, executable, controls=False, k1=False, trials=False
                  *(key for key in runner.ROUTES if key.startswith("ESS/wb03/")),
                  "ESS/wb04/H04", "ESS/wb04/H05", "ESS/wb04/H08", "ESS/wb06/O5", "ESS/wb07/S1",
                  "ESS/wb07/R2a", "ESS/wb09/A1", "ESS/wb09/A2", "ESS/wb09/A7", "ESS/wb09/I1",
-                 "ESS/wb11/S1", "ESS/wb11/S2", "ESS/wb11/S4", "ESS/wb14/V1", "ESS/wb15/T9",
+                 "ESS/wb11/L6", "ESS/wb11/S1", "ESS/wb11/S2", "ESS/wb11/S4", "ESS/wb14/V1", "ESS/wb15/T9",
                  "ESS/wb15/T7", "ESS/wb15/T8"]
     if comparisons:
         cases = [*CASES[:11], "ESS/wb06/O7h", "ESS/wb07/S3", "ESS/wb09/A6", "ESS/wb09/A11", "ESS/wb11/L7",

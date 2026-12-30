@@ -88,6 +88,8 @@ ROUTES = {
 
 HOLDS = {
     ("06", "O9"): "Err5 silence requires recovery. The original selected profile is unavailable for restoration.",
+    ("09", "A11e"): "Stage 12 needs switch time, position and following error at the switch. "
+                    "The reference console lacks that observation. Keep the two +100 failures.",
     ("09", "E1"): "Serial endpoint switches members without restoring the individual profile on each member.",
     ("09", "E1S"): "Wired 19 E1 requires a separate short enable-wait measurement image.",
     ("16", "A1"): "No pinned drive 4 return and renewed position evidence after Err5 and alarm clear.",
@@ -168,6 +170,7 @@ def folder_routes():
 
 folder_routes()
 VARIANTS = {}
+VARIANT_REFUSALS = {}
 for key, route in list(ROUTES.items()):
     if route.procedure == "input-timing" and route.case != "F04":
         for value in scenarios.TIMING_CANDIDATES:
@@ -176,7 +179,11 @@ for key, route in list(ROUTES.items()):
             for member in (1, 2, 4):
                 if member == 1 and str(value) == route.options[1]:
                     continue
-                VARIANTS[f"{key}/member-{member}-filter-{value}"] = replace(
+                variant = f"{key}/member-{member}-filter-{value}"
+                if value == 100:
+                    VARIANT_REFUSALS[variant] = "Wired 05 N01 dropped filter 100. The checked setter rejects it."
+                    continue
+                VARIANTS[variant] = replace(
                     route, address=member, options=("--filter-value", str(value), *route.options[2:]))
     elif route.procedure == "switch":
         if route.case in ("H8", "H9"):
@@ -1002,6 +1009,10 @@ def grade_smoke(path, relay_used):
     case = decode(lines[0])
     member = hil_soak.velocity_member(case)
     hil_soak.ending_states(case)
+    hil_soak.check_layout(case, records.load_baseline())
+    if (summary["health_samples"] != 1 or summary["interval_health_s"] != 0
+            or not math.isclose(case["seconds"], summary["active_s"], abs_tol=.050001)):
+        raise probe.BenchError("smoke observation count or measured time differs")
     health = hil_stress.grade_health(path, 1, hil_soak.HEALTH_EVERY, relays=summary["relay_ops"])
     return {"completed": 1, "active_s": summary["active_s"], "member": member, "health": health,
             "relay_ops": summary["relay_ops"], "workload_credit": False}
@@ -1153,9 +1164,15 @@ def execute(plan, out, inventory):
     """Never open a port. A failed step halts the campaign and leaves its evidence."""
     tapes = validate_plan(plan, inventory)
     out = synthetic_output(out)
-    out.mkdir(parents=True, exist_ok=False)
     marker = out / "rehearsal-open.json"
-    write_new(marker, plan)
+    try:
+        out.mkdir(parents=True, exist_ok=False)
+        write_new(marker, plan)
+    except FileExistsError:
+        raise  # Never reuse a previous run directory.
+    except OSError as error:
+        print(f"Campaign reservation failed: {error}", file=sys.stderr)
+        return 2
     rows = [dict(id=step["id"], step_id=step["step_id"], case=step["case"], address=step["address"],
                  verdict="NOT RUN", reason="previous step failed") for step in plan["steps"]]
     status = 0

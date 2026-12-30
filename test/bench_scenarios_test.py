@@ -2976,6 +2976,14 @@ class PositionEvidenceTest(unittest.TestCase):
         console.calls.clear()
         return live
 
+    def test_l6_only_delays_the_limit_pulse_and_still_requires_running(self):
+        for stimulus, delay in ((True, 1.0), (False, 0.0)):
+            live = self.live()
+            with patch.object(limits.stop, 'wait_running', return_value=False) as wait:
+                with self.assertRaisesRegex(probe.BenchError, 'no RUNNING'):
+                    limits.move_trial(live, 'positive', 4000 if stimulus else 1000, 3000, 1.0, stimulus=stimulus)
+                self.assertEqual(wait.call_args.args[2], delay)
+
     def test_l1_installs_once_on_current_binding_and_retains_original(self):
         for address in (4, 1):
             live = self.live(address)
@@ -3751,6 +3759,16 @@ class LimitsOtherDrivesTest(unittest.TestCase):
             self.assertNotEqual(verdict(dict(original, before_reconcile=before)), 'PASS')
             original['samples'].insert(-1, dict(original['samples'][-1], inputs=2, windows=dict(motion=[465, 470])))
             self.assertNotEqual(verdict(original), 'PASS')
+
+    def test_l6_stop_alone_cannot_pass_without_both_recovery_moves(self):
+        trial = self.limit_trial()
+        trial['analysis'] = limits.stop.classify(trial)
+        trial['phases'] = limits.phase_flags(trial['samples'], trial['on_us'], trial['off_us'])
+        for trials in ([trial], [trial, trial]):
+            run = Mock()
+            limits.case_verdicts(run, 'L6', dict(cases=dict(L6=dict(trials=trials))), None)
+            self.assertEqual(run.verdict.call_args.args[2], 'indeterminate')
+            self.assertIn('recovery', run.verdict.call_args.args[3])
 
     def test_limit_recovery_rejects_restart_even_at_requested_endpoint(self):
         trial = self.limit_trial()

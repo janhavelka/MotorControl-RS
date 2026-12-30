@@ -179,6 +179,85 @@ def check_profile(profile, member, position):
     return changed
 
 
+def check_reset(row):
+    """Keep the original three-drive interlock separate from post-reset reads."""
+    witness = row.get("reset_witness") or {}
+    if set(witness) != {"1", "2", "4"} or row["case"] == "simple_boot" and row["address"] != 1:
+        raise probe.BenchError("missing K2 reset interlock")
+    for drive, fields in witness.items():
+        functions, states = fields["functions"], fields["states"]
+        if (fields["problems"] or len(functions) != 4
+                or any(type(f) is not int or 7 <= f <= 17 for f in functions)
+                or len(states) != 2 or any(not stress.stationary(s) or type(s["position"]) is not int
+                                           or s["position"] != states[0]["position"] for s in states)
+                or not row["read_ids"][f"config {drive}"] < row["read_ids"][f"state {drive}"]):
+            raise probe.BenchError("invalid K2 reset interlock")
+
+
+def check_operations(row, last):
+    """Reconcile the case label with its original requests, replies and terminal evidence."""
+    name, member, ops = row["case"], row["address"], row["operations"]
+    expected = {"mcu_reset": [], "position_clear": ["position-clear"],
+                "release_enable": ["motor-release", "enable"], "simple": ["moveby"],
+                "simple_boot": ["moveto"] * 3}.get(name, ["move"])
+    if "interrupt" in name:
+        count = len(ops) - 1
+        if not 1 <= count <= (3 if name == "double_interrupt" else 1):
+            raise probe.BenchError("missing or extra K2 interrupt")
+        expected += ["position"] * count
+    if [op["command"].split()[0] for op in ops] != expected:
+        raise probe.BenchError("wrong or incomplete K2 operation list")
+    original = None
+    for index, op in enumerate(ops):
+        ident, verb = op["command_id"], expected[index]
+        if op["address"] != member or type(ident) is not int or ident <= last:
+            raise probe.BenchError("stale or foreign K2 operation")
+        last = ident
+        item = op.get("terminal") or {}
+        if verb in ("moveby", "moveto"):
+            if (item.get("type") != "simple_move" or item.get("command") != verb
+                    or item.get("ok") is not True or item.get("uncertain") is not False
+                    or item.get("completion") != "observed" or item.get("pending") is not False
+                    or item.get("execution") != ("not_transmitted" if item["already_at_target"] else "acknowledged")):
+                raise probe.BenchError("unconfirmed K2 simple move")
+        else:
+            reply = op.get("reply") or {}
+            command = {"move": "move-relative", "position": "position-interrupt"}.get(verb, verb)
+            if (reply.get("id") != ident or reply.get("_id") != ident or reply.get("address") != member
+                    or reply.get("command") != command or verb == "position"
+                    and op["command"] != f"position interrupt {original}"):
+                raise probe.BenchError("unmatched K2 admission")
+            if (verb == "position" and index == len(ops) - 1 and not item and reply.get("ok") is False
+                    and reply.get("operation_id") == 0 and not stress.records._uncertain(reply)):
+                continue
+            if (not item or reply.get("ok") is not True or reply.get("result") != "accepted"
+                    or not probe.Console._operation_id(reply.get("operation_id"))
+                    or item.get("operation_id") != reply["operation_id"] or item.get("target") != member
+                    or item.get("command") != command or item.get("execution") != "acknowledged"):
+                raise probe.BenchError("unconfirmed K2 terminal")
+            probe.Console._check_host_serial(item)
+            if verb == "move":
+                probe.Console._check_move(item, member, tuple(op["command"].split()[2:]))
+                replaced = len(ops) > 1 and (ops[1].get("reply") or {}).get("ok") is True
+                if (item["setup_execution"] != "acknowledged" or item["staging_applied"] is not True
+                        or replaced and item["outcome"] != "cancelled"
+                        or not (item["ok"] or item["outcome"] == "cancelled" and
+                                (replaced or row["stop"] and item["interrupted_by_stop"]))):
+                    raise probe.BenchError("unverified K2 move")
+            elif verb == "position":
+                probe.Console._check_position_interrupt(item, member, original)
+                if not item["relation"]["observation_superseded"]:
+                    raise probe.BenchError("unconfirmed K2 interrupt")
+            else:
+                probe.Console._check_action(item, command, member, None)
+                if item["ok"] is not True:
+                    raise probe.BenchError("unconfirmed K2 action")
+            original = item["operation_id"]
+        if item.get("id") != ident or item.get("command_id") != ident or item.get("address") != member:
+            raise probe.BenchError("foreign K2 terminal")
+    return last
+
+
 def grade(root, spec, load):
     """Independently reconcile actual case rows, cleanup and elapsed active time."""
     data = load(root / "summary.json")
@@ -225,14 +304,7 @@ def grade(root, spec, load):
                                         or not stress.stop_confirmed(row["stop"]["reply"], row["stop"]["terminal"],
                                                                      member, row["stop"]["policy"]))):
                 raise probe.BenchError("wrong K2 case, address or stop")
-            for operation in row["operations"]:
-                ident = operation["command_id"]
-                receipt = (operation["terminal"]["command_id"] if name in ("simple", "simple_boot")
-                           else operation["reply"]["_id"])
-                if (operation["address"] != member or type(ident) is not int or ident <= last_request
-                        or receipt != ident):
-                    raise probe.BenchError("stale or foreign K2 operation")
-                last_request = ident
+            last_request = check_operations(row, last_request)
             profile = row["profile"]
             previous = 0
             for peer in row["peer_reads"]:
@@ -247,6 +319,7 @@ def grade(root, spec, load):
             if name not in ("position_clear", "release_enable"):
                 inverses += check_profile(profile, member, row["position"])
             if name in stress.RESET_CASES:
+                check_reset(row)
                 pins = row["reset_profiles"]
                 if (set(pins) != {"1", "2", "4"} or any(
                         pin["required"] is not False or str(pin["pin"][0]) != address

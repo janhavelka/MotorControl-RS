@@ -8,8 +8,9 @@ The [ESS driver plan](prompts/ess_driver/README.md#status) assigns the work.
 Use the [AgentCore handoff](prompts/ess_driver/README.md#agentcore-handoff).
 The [07 review](reports/2026-12-28_ess_07.md#independent-review) and
 [19 driver and recovery review](reports/2026-12-28_ess_19.md#independent-review)
-passed at G0. Stage 20 consumes the [case checks and exclusions](reports/2026-12-28_ess_19.md#inputs-for-stage-20).
-Require successful 20 and then 21 before separately selecting 12. The
+passed at G0. The [stage 20 rehearsal](reports/2026-12-29_ess_20.md#current-g0-evidence)
+verified both host owners with the [case checks and exclusions](reports/2026-12-28_ess_19.md#inputs-for-stage-20).
+Require successful 21 before separately selecting 12. The
 [stage 09 record](reports/2026-12-27_ess_09.md) carries forward the route,
 SAVE and restart limits. The [preparation review](reports/2026-12-27_ess_prompt_review.md)
 maps open software work to later hardware checks. The

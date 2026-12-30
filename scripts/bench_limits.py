@@ -219,8 +219,10 @@ def move_trial(live, limit, steps, hold_ms, delay_s, *, stimulus=True):
         return trial
     accepted = time.monotonic()
     first = len(live.samples)
-    if not stop.wait_running(live, accepted, delay_s, address=address):
-        raise probe.BenchError("no RUNNING witness before limit stimulus")
+    # L6 follow-ups have no pulse. A 1000-step move may finish by the pulse delay.
+    if not stop.wait_running(live, accepted, delay_s if stimulus else 0.0, address=address):
+        raise probe.BenchError("no RUNNING witness before limit stimulus" if stimulus else
+                               "no RUNNING witness on recovery move")
     trial["operation_id"] = handle.operation_id
     if stimulus:
         try:
@@ -595,6 +597,8 @@ def check_trial(trial):
     if trial.get("stimulus") is False:
         end = trial.get("before_reconcile") or {}
         if (not terminal.get("ok") or terminal.get("completion") != "observed" or
+                not trial.get("operation_id") or terminal.get("operation_id") != trial["operation_id"] or
+                terminal.get("address") != trial.get("address") or
                 terminal.get("execution") != "acknowledged" or terminal.get("uncertain") or
                 not limit_samples(trial, trial["address"]) or
                 not stationary(end, trial["address"], end.get("position")) or end["inputs"] or
@@ -652,9 +656,11 @@ def run_cases(live, args, cases):
         if live.over_limit != over:
             raise probe.BenchError("0x0017 read back %s, expected %s" % (live.over_limit, over))
         live.view()
-        out = {"over_limit": live.over_limit, "trials": []}
-        detail["cases"][cid] = out
         runs = args.repetitions or case["runs"]
+        out = {"over_limit": live.over_limit, "trials": []}
+        if case["kind"] == "recovery":
+            out["runs"] = runs
+        detail["cases"][cid] = out
         try:
             for index in range(runs):
                 for limit, amount in case["trials"]:
@@ -1006,6 +1012,30 @@ def prior_l1(args, baseline):
         raise probe.BenchError("mode 1 invalid L1 evidence: %s" % error) from error
 
 
+def check_recovery(case, out):
+    """Keep both L6 follow-up endpoints tied to the released stop on the same drive."""
+    trials = out["trials"]
+    expected = case["trials"]
+    if len(trials) != len(expected) * out.get("runs", case["runs"]):
+        raise probe.BenchError("missing recovery trial")
+    for i, trial in enumerate(trials):
+        limit, steps = expected[i % len(expected)]
+        follow = trial.get("follow") or []
+        if trial["limit"] != limit or trial["steps"] != steps or len(follow) != 2:
+            raise probe.BenchError("missing recovery direction or move")
+        previous = trial
+        toward = 1000 if steps > 0 else -1000
+        for move, label, delta in zip(follow, ("toward", "away"), (toward, -toward)):
+            if (move.get("label") != label or move.get("stimulus") is not False or
+                    move.get("limit") != limit or move.get("address") != trial["address"] or
+                    move.get("steps") != delta or move.get("travel") != delta or
+                    type(move.get("operation_id")) is not int or move["operation_id"] <= previous["operation_id"] or
+                    move.get("start_position") != previous["before_reconcile"]["position"]):
+                raise probe.BenchError("unmatched recovery move")
+            check_trial(move)
+            previous = move
+
+
 def case_verdicts(run, cid, detail, error):
     case = CASES[cid]
     if case["kind"] in ("soft", "soft-velocity"):
@@ -1026,6 +1056,11 @@ def case_verdicts(run, cid, detail, error):
         return
     if case["kind"] in ("move", "recovery", "velocity"):
         verdict, reason = move_verdict(trials)
+        if case["kind"] == "recovery" and verdict == "PASS" and not error:
+            try:
+                check_recovery(case, out)
+            except probe.BenchError as problem:
+                verdict, reason = "indeterminate", str(problem)
     elif case["kind"] == "group":
         verdict, reason = group_verdict(trials)
     else:

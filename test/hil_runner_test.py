@@ -212,10 +212,16 @@ class CampaignTest(unittest.TestCase):
         incomplete = self.selection("sim-ess", ("ESS/B01/1",))
         with self.assertRaisesRegex(ValueError, "required initial steps"):
             rehearsal.prepare(incomplete, self.inventory)
-        with patch.dict(rehearsal.ROUTES):
-            del rehearsal.ROUTES["ESS/wb19/D1"]
-            with self.assertRaisesRegex(ValueError, "missing mandatory route"):
-                hil.case_inventory(self.inventory["profiles"])
+        for key in ("ESS/wb19/D1", "ESS/02/stop-normal/absolute-negative"):
+            with patch.dict(rehearsal.ROUTES):
+                del rehearsal.ROUTES[key]
+                with self.assertRaisesRegex(ValueError, "missing mandatory route"):
+                    hil.case_inventory(self.inventory["profiles"])
+        self.assertIn("following error", self.inventory["cases"]["ESS/wb09/A11e"]["reason"])
+        for member in (1, 2, 4):
+            key = f"ESS/wb05/F01/member-{member}-filter-100"
+            self.assertIn("N01", self.inventory["cases"][key]["reason"])
+            self.assertNotIn(key, rehearsal.ROUTES)
         for key, info in self.inventory["cases"].items():
             if info["state"] != "source refusal":
                 continue
@@ -227,6 +233,10 @@ class CampaignTest(unittest.TestCase):
 
     def test_insufficient_evidence_space_prevents_first_exchange(self):
         plan = rehearsal.prepare(self.selection("sim-ess", rehearsal.REQUIRED["ESS"]), self.inventory)
+        with patch.object(rehearsal, "write_new", side_effect=OSError(errno.ENOSPC, "marker")), \
+                patch.object(rehearsal.Tape, "write") as send:
+            self.assertEqual(rehearsal.execute(plan, self.root / "no-marker", self.inventory), 2)
+            send.assert_not_called()
         out = self.root / "no-space"
         with patch.object(rehearsal.shutil, "disk_usage", return_value=SimpleNamespace(free=0)), \
                 patch.object(rehearsal.Tape, "write") as send:
