@@ -10,7 +10,8 @@ The [07 review](reports/2026-12-28_ess_07.md#independent-review) and
 [19 driver and recovery review](reports/2026-12-28_ess_19.md#independent-review)
 passed at G0. The [stage 20 rehearsal](reports/2026-12-29_ess_20.md#current-g0-evidence)
 verified both host owners with the [case checks and exclusions](reports/2026-12-28_ess_19.md#inputs-for-stage-20).
-Require successful 21 before separately selecting 12. The
+The [stage 21 audit](reports/2026-12-30_ess_21.md) completed the
+software queue at G0. Stage 12 requires separate selection. The
 [stage 09 record](reports/2026-12-27_ess_09.md) carries forward the route,
 SAVE and restart limits. The [preparation review](reports/2026-12-27_ess_prompt_review.md)
 maps open software work to later hardware checks. The
@@ -62,12 +63,11 @@ that the hardware permits.
 | 12 | [One physical campaign](prompts/ess_driver/12_qualification.md), image-specific regression and endurance, separate profile and fixture evidence, limits and handoff |
 
 The [stage 20 rehearsal](reports/2026-12-29_ess_20.md) covers synthetic
-ESS, LC57BK and TL57 selections. Stage 21 must repeat affected checks
-on the frozen inputs, including per-image smoke, K1 and K2 accounting,
-exclusions and failed cleanup controls. Keep the G0 results separate
-from the physical evidence required in 12. The
-[stage 21 evidence](reports/2026-12-30_ess_21.md) records the software
-inputs. Use the [fixture plan checks](verification.md#fixture-plan-review)
+ESS, LC57BK and TL57 selections. Stage 21 repeated smoke, K1, both K2
+mixes and negative controls for each S3 image. The [case table](reports/2026-12-30_ess_21/routes.md)
+retains exclusions and failed observations. Both physical matrices
+remain NOT_RUN. Recheck any changed inputs before handoff.
+Use the [fixture plan checks](verification.md#fixture-plan-review)
 only with the matching candidate. Drive 4 word 30, the three prior
 L1 trials and the separate manufacturer authorizations remain gates.
 

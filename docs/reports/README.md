@@ -13,6 +13,10 @@ maps cases to their evidence. Earlier records are in the [archive](../archive/RE
 
 ## December 2026
 
+### 31 December
+
+- [ESS 21 independent audit and candidate record](2026-12-30_ess_21.md#independent-audit-of-7ca5b62)
+
 ### 30 December
 
 - [ESS 21 candidate verification](2026-12-30_ess_21.md)

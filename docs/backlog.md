@@ -2,8 +2,9 @@
 
 The [software queue](prompts/ess_driver/README.md#where-to-start) has
 completed [07](reports/2026-12-28_ess_07.md#independent-review),
-[19](reports/2026-12-28_ess_19.md#independent-review) and
-[20](reports/2026-12-29_ess_20.md#current-g0-evidence) at G0.
+[19](reports/2026-12-28_ess_19.md#independent-review),
+[20](reports/2026-12-29_ess_20.md#current-g0-evidence) and
+[21](reports/2026-12-30_ess_21.md#independent-audit-of-7ca5b62) at G0.
 The tuning and output paths now retain their original restore sources.
 Drive 4 word 30 still needs independent minimum rpm and activation
 evidence. The [stage 20 inputs](reports/2026-12-28_ess_19.md#inputs-for-stage-20)
@@ -11,14 +12,15 @@ cover PT controls, case dispatch, grading and separate profile adapters.
 The [stage 20 rehearsal](reports/2026-12-29_ess_20.md) checks discovery,
 standstill, addressed stops, the ordinary start setter, group cases,
 and K1 and K2 accounting offline. Keep the staged B08 and B08v evidence
-separate. Recheck each H9 choice at both offsets on the candidate.
+separate. Both candidate simulations checked all 12 H9 choices at both offsets.
 Require verified same-member inverses, fresh stops and original health
 samples for every workload. The [stage 21 report](reports/2026-12-30_ess_21.md)
 tracks the candidate receipt, image joins and remaining gates.
 Both reset cases now compare a fresh profile with the original before
 credit. [Fixture selection](verification.md#fixture-plan-review) stays
-locked during G0. Preserve the S5 release reason and WB09 timing failures.
-K2 cannot reinstall the qualification required by drive 4. Earlier assignments remain
+locked during G0. Keep the [six simulated failures and 98 refusals
+per image](reports/2026-12-30_ess_21/routes.md). K2 cannot reinstall
+the qualification required by drive 4. Earlier assignments remain
 case references with dated results. Only the [final campaign](prompts/ess_driver/12_qualification.md)
 can run admitted physical cases, with separate evidence for each profile.
 

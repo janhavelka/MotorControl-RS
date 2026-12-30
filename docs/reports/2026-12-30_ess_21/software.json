@@ -1,0 +1,400 @@
+{
+  "boards": {
+    "arduino": {
+      "bytes": 729,
+      "sha256": "D4C87E8DD93C212512BA4837F067C15B11CFCB615C4BCDB35EDB3D30D67E94DD"
+    },
+    "idf": {
+      "bytes": 51930,
+      "sha256": "858ABAD1184446F1D5CF57A233AB874E280235BA0F0047693537DC3E2672DAB6"
+    }
+  },
+  "build": {
+    "arduino": {
+      "bootloader.bin": {
+        "bytes": 19968,
+        "sha256": "31B3C1BE45DC5A76AA85C82540D6787B675E711EAF11021A5EEA7E36F469C6DE"
+      },
+      "firmware.bin": {
+        "bytes": 1099824,
+        "sha256": "DCB8251165D702EF0E844544F40BC9D27F43F2AA3887B2F2FA801052617B6ACF"
+      },
+      "firmware.factory.bin": {
+        "bytes": 1165360,
+        "sha256": "A9A47FA66C4E7C0EA11D1ED77EA35893F31906B30ACA7E4DC7BE9B063559179B"
+      },
+      "partitions.bin": {
+        "bytes": 3072,
+        "sha256": "189E7A65E0AF3F23B5B79808A37184A4CDCAB247E9CEA49C8169B435B72F703A"
+      }
+    },
+    "idf": {
+      "bootloader/bootloader.bin": {
+        "bytes": 14976,
+        "sha256": "FC277662F44677246B35058AC9996AAEF05DED434B23D74A5317E6388802D979"
+      },
+      "flasher_args.json": {
+        "bytes": 1095,
+        "sha256": "E7978D83D61D74F65BCE90A51835425E8AE768172AA6D392244D7C6F3AB9B4BB"
+      },
+      "motorcontrol_probe.bin": {
+        "bytes": 1128496,
+        "sha256": "349B29518D3CEDFEA4AFF1EFD15D8025C46519F7FED1963A0F38C9DE4E0F8878"
+      },
+      "ota_data_initial.bin": {
+        "bytes": 8192,
+        "sha256": "7D2C7AC4888BFD75CD5F56E8D61F69595121183AFC81556C876732FD3782C62F"
+      },
+      "partition_table/partition-table.bin": {
+        "bytes": 3072,
+        "sha256": "189E7A65E0AF3F23B5B79808A37184A4CDCAB247E9CEA49C8169B435B72F703A"
+      },
+      "sdkconfig": {
+        "bytes": 51930,
+        "sha256": "858ABAD1184446F1D5CF57A233AB874E280235BA0F0047693537DC3E2672DAB6"
+      }
+    },
+    "installed": {
+      "codec_consumer.exe": {
+        "bytes": 99416,
+        "sha256": "21388D0731FDD6BCA23B9006966A5721F436002D6D7825876D36CA9CE0294A5F"
+      },
+      "embedded_consumer.exe": {
+        "bytes": 521820,
+        "sha256": "5302C504CC8951745865520C3ADA87AE1E1162D085BFD38911AA353E75791B2D"
+      },
+      "read_consumer.exe": {
+        "bytes": 521820,
+        "sha256": "5302C504CC8951745865520C3ADA87AE1E1162D085BFD38911AA353E75791B2D"
+      }
+    },
+    "native": {
+      "hil_arduino.exe": {
+        "bytes": 2508944,
+        "sha256": "438631D499F88B7E0AB8BE31BBD1ED56371F6645ED3D70B2AA5D65AECAC7129C"
+      },
+      "hil_idf.exe": {
+        "bytes": 2509614,
+        "sha256": "39F7C47F35A572C05BA23B8BF41CB6EBDB0D8AD69EA940F25C2A4F031E9B153F"
+      }
+    },
+    "source": {
+      "codec_consumer.exe": {
+        "bytes": 99416,
+        "sha256": "8E53DEF978E970E670DDD8861891429C293B00867EBFAADD6E955DCA8831D86A"
+      },
+      "embedded_consumer.exe": {
+        "bytes": 521820,
+        "sha256": "EA1EEDDC11B2F0810F0334AB711C4A4485511862AD24CC0A22BFBD112FD190FA"
+      },
+      "read_consumer.exe": {
+        "bytes": 521820,
+        "sha256": "EA1EEDDC11B2F0810F0334AB711C4A4485511862AD24CC0A22BFBD112FD190FA"
+      }
+    }
+  },
+  "candidate_sha256": "B75B849E1779D206FE62D53A608202AC71DA45A5D2758BCBB79BB249CA7F9765",
+  "checked_logs": {
+    "arduino-builds": {
+      "bytes": 65328,
+      "sha256": "21A70F99BB8EC7B911EE2A901EEAB60838462E98F657CBA61FCDB75C55E88762"
+    },
+    "idf-app": {
+      "bytes": 94552,
+      "sha256": "E1202D6E2360481581186ED64A29DC35E1D2CC4752CB157F108CB2D1537D925B"
+    },
+    "idf-core-s2": {
+      "bytes": 82471,
+      "sha256": "41FC72BE68D4C79FB5F30061CF4BF5E0D2CC57D243E5EA74A1A8CD307C0A5C26"
+    },
+    "idf-core-s3": {
+      "bytes": 85992,
+      "sha256": "1F25FFF954A6560B739CD3BD67959756163D1609C9F6D15C48027FAFE3D1637E"
+    },
+    "idf-portable-s2": {
+      "bytes": 84724,
+      "sha256": "C5CA32E6AA8214BFD52E567C251C56392D8C1B58D22F9FB07E5BBA64C95F0D4C"
+    },
+    "idf-version": {
+      "bytes": 151,
+      "sha256": "C0250109DB10324F4E306129025C5FDE563B46C1FA50213B5FD2EAD42CAB3B43"
+    },
+    "installed-build": {
+      "bytes": 14054,
+      "sha256": "10B21F8E5184703A8328A8BB374D984A7E46E3DE089659C2168ACE894BCC5E64"
+    },
+    "installed-codec-symbols": {
+      "bytes": 44480,
+      "sha256": "633E1B85331A9DFDAE1C53CF2481A0BB0831EB8693AA385B40CE86AA899119D1"
+    },
+    "installed-configure": {
+      "bytes": 1048,
+      "sha256": "91118A1E6E1B9BEC0526C613BAF0F4F57387579C429D6AEE822B86F6247DC75E"
+    },
+    "installed-tests": {
+      "bytes": 636,
+      "sha256": "F8A5328F0DC107B62586BEF8BAC1A9DEBCD3E3A994CF98BEA9970A3240542844"
+    },
+    "native-build": {
+      "bytes": 171322,
+      "sha256": "A728E15A19A2C3F2530B93AFD9FFE0424E0FB1DE87A259EB8042A8280DCB2D7E"
+    },
+    "native-configure": {
+      "bytes": 1050,
+      "sha256": "8C85939E393E90AC9222FE3E72F1D3A21F2BD48D7FF052377564D245CA38FF40"
+    },
+    "native-tests": {
+      "bytes": 20307,
+      "sha256": "621DCF8F40E7AEFC7FB02BF5467F7E1A40BA46504B82F9732AAC5578D6296EBE"
+    },
+    "offline-contrasts": {
+      "bytes": 219,
+      "sha256": "75BB47762C40B4A2FB3A3744375BB60C91F1351142F70517133DFD0AA4F9AC09"
+    },
+    "offline-lichuan-lc57bk": {
+      "bytes": 298,
+      "sha256": "74B56CB4CA34AB266E29FCC6A1DBD472CC853D45A1636F233FEFFF0B97CB7991"
+    },
+    "offline-lichuan-tl57": {
+      "bytes": 324,
+      "sha256": "7CC0ECA5370549C28EAE2F7140259FB94E954370058C8D8E490C0EAA648F1E72"
+    },
+    "package-build": {
+      "bytes": 4553,
+      "sha256": "B48682F269B60F60E95F342B46D11E8574A22D04EEEDD8AC72E7917967A6AF7F"
+    },
+    "package-configure": {
+      "bytes": 956,
+      "sha256": "6882930AEC4D64E2685948556D829CE34B1B21CC53AEDB63E07622B7310006E6"
+    },
+    "package-install": {
+      "bytes": 8805,
+      "sha256": "1E95312D41FB562B7BDD31F785C361FA3E21DBB9294E6910F5A9868E7604BF8B"
+    },
+    "platformio-version": {
+      "bytes": 131,
+      "sha256": "5B2E040182B40388FFCC160C07BD9394CFB6DC7FBC011E68BC048D43A74C3975"
+    },
+    "source-build": {
+      "bytes": 18794,
+      "sha256": "999AD754FC4BD0A91E8778189F98AC679D0424F6B7848283D3A589ABFC257901"
+    },
+    "source-codec-symbols": {
+      "bytes": 44477,
+      "sha256": "E1B4EFD9CF0AFDE50C46937DC6ECA080E6327A6DBE0A73EEC3E38293C51ED91E"
+    },
+    "source-configure": {
+      "bytes": 1175,
+      "sha256": "DBA33649ADA848B20C8A1BD6CC889F7DDE3DEA076E29C503E9CE6AAF588C1F6A"
+    },
+    "source-tests": {
+      "bytes": 630,
+      "sha256": "369BAA702D59EB4C0EF9C65CAA6D6F4F3723FB7AEF597A832DA4B4DB449B247A"
+    }
+  },
+  "fixture_holds": {
+    "ESS/wb07/S5/function-4": "release refusal reason not reproduced",
+    "ESS/wb09/A5": "report-only observation",
+    "ESS/wb09/B1p": "missing spacing evidence",
+    "ESS/wb09/I3": "missing RUNNING observation",
+    "ESS/wb09/I3K": "missing original stopped observation",
+    "ESS/wb09/I3N": "missed race",
+    "ESS/wb13+21/P4": "offline PT comparison only",
+    "ESS/wb13+21/P6": "offline PT comparison only",
+    "ESS/wb13+21/P7": "offline PT comparison only",
+    "ESS/workload/K2/extended": "stress cannot reinstall drive 4 word 30 minimum and activation evidence",
+    "ESS/workload/K2/standard": "stress cannot reinstall drive 4 word 30 minimum and activation evidence"
+  },
+  "fixture_verified": false,
+  "input_hashes": {
+    "admission_checks": "1321118904e8baa5f41b0250145986ac0bcbc9e6c4c1e58806eb130d4b11ccc6",
+    "cases": "f20e64d6c4d8377e5cfe631ef1981fbb366a897205bbfa17716457e62bbfb9e4",
+    "crosswalk": "e87bb9f942f45cb73f543f66952b95731ef9c0c53b4a979c5ea8381579ba2bfb",
+    "earlier_wired": "6257c232632a9a895bbf0f410fce0a0b60255a8d6f8fb4795dd1c3208367451a",
+    "routes": "53068b2943b9d9a2c2975262b62c7d73fbebfe06e668580fba2ce2bf9ddea789"
+  },
+  "k1": {
+    "minimum_active_seconds": 28800,
+    "seconds_per_segment": 2100,
+    "seed": 1,
+    "segments": [
+      "ESS/wb20/start_relative",
+      "ESS/wb20/start_absolute",
+      "ESS/wb20/start_group",
+      "ESS/wb20/group_stop_armed",
+      "ESS/wb20/stop_input",
+      "ESS/wb20/interrupt",
+      "ESS/wb20/group_relative_staged",
+      "ESS/wb20/group_relative_sequential",
+      "ESS/wb20/group_absolute_staged",
+      "ESS/wb20/group_absolute_sequential",
+      "ESS/wb20/group_stop_normal",
+      "ESS/wb20/group_stop_fast",
+      "ESS/wb20/velocity",
+      "ESS/wb20/pt_trigger"
+    ]
+  },
+  "k2": {
+    "addresses": [
+      1,
+      2,
+      4
+    ],
+    "comparison": {
+      "extended": {
+        "cases": [
+          "interrupt_finish",
+          "plain",
+          "interrupt_stop",
+          "stop_moving",
+          "release_enable",
+          "fast_plain",
+          "fast_interrupt",
+          "double_interrupt",
+          "mcu_reset",
+          "simple",
+          "simple_boot",
+          "position_clear"
+        ],
+        "exclusions": {
+          "home": "--skip"
+        },
+        "historical_completed": 526,
+        "historical_peer_reads": 1117,
+        "historical_seed": 5002,
+        "weights": [
+          25,
+          10,
+          10,
+          10,
+          3,
+          12,
+          12,
+          10,
+          1,
+          15,
+          2,
+          3
+        ]
+      },
+      "standard": {
+        "cases": [
+          "interrupt_finish",
+          "plain",
+          "interrupt_stop",
+          "stop_moving",
+          "release_enable"
+        ],
+        "exclusions": {
+          "home": "--skip"
+        },
+        "historical_completed": 504,
+        "historical_peer_reads": 1295,
+        "historical_seed": 5001,
+        "weights": [
+          50,
+          20,
+          10,
+          10,
+          3
+        ]
+      }
+    },
+    "cross_reads": true,
+    "mixes": [
+      "standard",
+      "extended"
+    ],
+    "seconds_each": 3600,
+    "wiring": "declared"
+  },
+  "limits": {
+    "cases": 256,
+    "exchanges": 200000,
+    "stress_bytes": 268435456,
+    "tape_bytes": 67108864
+  },
+  "live_authorized": false,
+  "package": {
+    "bytes": 370696,
+    "sha256": "D1FDE10000CAE641F96C02BC7DE5EBF81A7EF5DF040A4F4B27A0596A7AF45635"
+  },
+  "physical_credit": false,
+  "pins": {
+    ".github/workflows/verify.yml": {
+      "bytes": 2024,
+      "sha256": "39B0D8116DCAEE9F897D9BFC9B9735E31CD98F579E05F58B7BFA866BED6C5DBB"
+    },
+    "examples/common/partitions_16mb.csv": {
+      "bytes": 322,
+      "sha256": "C87792402040063AAE40CB9920240ACA755DC1C283D98B06740BCD88B62B6FD6"
+    },
+    "examples/probe_idf/sdkconfig.defaults": {
+      "bytes": 1326,
+      "sha256": "37DDCF97D1052C568DCB884A9FE16335656FA0A12D9EABB80A18A6EB14D07FF3"
+    },
+    "platformio.ini": {
+      "bytes": 2427,
+      "sha256": "A1F5CFA98ADF449C797691EA59BD498D955C0E7E7E04F47A58545B85A4D64C14"
+    },
+    "scripts/requirements-verification.txt": {
+      "bytes": 115,
+      "sha256": "D7448556A59A2F5DEFA1EC338F23CD39EE5377F60DA26AA31F5CB4DE979BE17B"
+    }
+  },
+  "relay_budget": 10000,
+  "relay_floor": {
+    "relay1": 120,
+    "relay2": 500
+  },
+  "smoke": {
+    "case": "velocity",
+    "case_limit": 1,
+    "seconds": 30
+  },
+  "software_only": true,
+  "source": {
+    "commit": "7ca5b627aee95e7fa68647600f9a5bc38b996547",
+    "files": 588,
+    "sha256": "1d9b5e83161f58fd7fd33d36c48d81718f166d6d1fb9a8eb64dae31cc1342a98"
+  },
+  "strict": {
+    "arduino": {
+      "excluded": 516,
+      "image": "DCB8251165D702EF0E844544F40BC9D27F43F2AA3887B2F2FA801052617B6ACF",
+      "matrix_sha256": "e2c84a285d1007a08fbe9b6f222cb50dfc99d784bc85d1c3f5d5e409faab6a18",
+      "operations": 59,
+      "rows": 1720,
+      "software": {
+        "IMPLEMENTED": 1502,
+        "PARTIAL": 67,
+        "UNRESOLVED": 31,
+        "UNSUPPORTED": 120
+      },
+      "verdicts": {
+        "NOT_RUN": 1720
+      }
+    },
+    "idf": {
+      "excluded": 534,
+      "image": "349B29518D3CEDFEA4AFF1EFD15D8025C46519F7FED1963A0F38C9DE4E0F8878",
+      "matrix_sha256": "fdd3e96beb85975e83290127b0eefc493de73e82c485863e17ab6854e98a6616",
+      "operations": 59,
+      "rows": 1720,
+      "software": {
+        "IMPLEMENTED": 1502,
+        "PARTIAL": 67,
+        "UNRESOLVED": 31,
+        "UNSUPPORTED": 120
+      },
+      "verdicts": {
+        "NOT_RUN": 1720
+      }
+    }
+  },
+  "tools": {
+    "ctest": "ctest version 4.0.1",
+    "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]"
+  },
+  "verifier_sha256": "65993BFD7E08A303B4E977CF671013E254BAF3CAA472DD245124EDC17885F6A4"
+}
