@@ -1,5 +1,5 @@
 """Replay the stress client's checked Console interface without opening serial."""
-from collections import Counter, deque
+from collections import Counter, defaultdict, deque
 import gzip
 import io
 import json
@@ -192,6 +192,21 @@ def check_reset(row):
                                            or s["position"] != states[0]["position"] for s in states)
                 or not row["read_ids"][f"config {drive}"] < row["read_ids"][f"state {drive}"]):
             raise probe.BenchError("invalid K2 reset interlock")
+    pins = row["reset_profiles"]
+    profile = row["profile"]
+    if set(pins) != set(witness) or any(
+            pin["required"] is not False or str(pin["pin"][0]) != address
+            or len(pin["pin"][2]) != 6 or pin["pin"][2][0] != 29
+            or any(type(word) is not int or not 0 <= word <= 65535 for word in pin["pin"][2])
+            or any(type(value) is not int or value <= 0 for value in
+                   (pin["pin"][1], pin["pin"][3], pin["source_id"], pin["configuration_id"]))
+            for address, pin in pins.items()):
+        raise probe.BenchError("missing or invalid pre-reset K2 profile pin")
+    if pins[str(row["address"])]["pin"][2] != profile["readback"]:
+        raise probe.BenchError("K2 reset changed the selected drive's profile")
+    if row["case"] == "simple_boot" and not (
+            max(p["source_id"] for p in pins.values()) < profile["source_id"] < row["operations"][0]["command_id"]):
+        raise probe.BenchError("K2 boot move lacks a fresh post-reset profile source")
 
 
 def check_operations(row, last):
@@ -280,7 +295,7 @@ def grade(root, spec, load):
     expected = {r: dict(before=n, run=0, total=n) for r, n in spec["relay_used"].items()}
     if encode(data["relay_ops"]) != encode(expected):
         raise probe.BenchError("K2 relay accounting changed")
-    by_case, by_member = Counter(), Counter()
+    by_case, by_member, by_case_member = Counter(), Counter(), defaultdict(Counter)
     last_request = peers = inverses = 0
     spent = 0.0
     with (root / "cases.jsonl").open("rb") as rows:
@@ -320,17 +335,10 @@ def grade(root, spec, load):
                 inverses += check_profile(profile, member, row["position"])
             if name in stress.RESET_CASES:
                 check_reset(row)
-                pins = row["reset_profiles"]
-                if (set(pins) != {"1", "2", "4"} or any(
-                        pin["required"] is not False or str(pin["pin"][0]) != address
-                        or pin["pin"][2] != profile["readback"] or pin["pin"][1] <= 0 or pin["pin"][3] <= 0
-                        or type(pin["source_id"]) is not int or pin["source_id"] <= 0
-                        or type(pin["configuration_id"]) is not int or pin["configuration_id"] <= 0
-                        for address, pin in pins.items())):
-                    raise probe.BenchError("missing reset interlock or post-reset pin")
             by_case[name] += 1
             by_member[str(member)] += 1
-    # The synthetic clock advances only during Console.pump, including the scheduled case gaps.
+            by_case_member[name][str(member)] += 1
+    # Inter-case pacing counts toward the workload. Scheduled 60 s rests are excluded.
     if not math.isclose(spent, active, rel_tol=0, abs_tol=1e-6):
         raise probe.BenchError("K2 active time differs from measured trials and gaps")
     if (set(by_case) != set(spec["plan"]["cases"]) or sum(by_case.values()) != data["completed"]
@@ -341,5 +349,6 @@ def grade(root, spec, load):
             or sum(by_case[k] for k in stress.RESET_CASES) != data["counts"].get("reset_interlock", 0)):
         raise probe.BenchError("K2 case or station counts differ")
     health = grade_health(root, data["completed"], 100, data["health"], relays=expected)
-    return dict(active_s=active, counts=by_case, per_drive=by_member, peer_reads=data["counts"]["cross_read"],
+    return dict(active_s=active, rest_s=data["rest_s"], elapsed_s=data["elapsed_s"],
+                counts=by_case, per_drive=by_member, per_case_drive=by_case_member, peer_reads=data["counts"]["cross_read"],
                 completed=data["completed"], relay_ops=data["relay_ops"], health=health, physical_credit=False)

@@ -780,6 +780,23 @@ class StressCleanupTests(unittest.TestCase):
                 self.assertIn("PROFILE_READINESS", str(data["anomalies"]))
                 self.assertTrue(data["reset_profiles"][str(revoked)]["required"])
 
+    def test_boot_refuses_changed_profile_before_the_first_move(self):
+        console = self.console = ComparisonConsole(start=29)
+        reset = console.reset_mcu
+
+        def changed_reset():
+            reset()
+            console.original = [*console.original[:-1], console.original[-1] + 1]
+            console.profile[1] = console.original[:]
+
+        console.reset_mcu = changed_reset
+        data = self.invoke("--mix", "extended", "--only", "simple_boot", "--addresses", "1,2,4",
+                           "--skip", "home", "--cases", "1")
+        self.assertIn("simulated reset", console.sent)
+        self.assertEqual([c for c in console.sent if c.startswith(("moveto ", "motion-profile restore"))], [])
+        self.assertEqual(data["completed"], 0)
+        self.assertIn("PROFILE_CHANGED", str(data["anomalies"]))
+
     def test_drift_without_a_stage_has_no_inverse(self):
         console = self.console = ComparisonConsole()
         send = console.send

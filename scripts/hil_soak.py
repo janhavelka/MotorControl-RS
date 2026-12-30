@@ -1,4 +1,5 @@
 """Reconcile wired K1 segments without pooling smoke, trials or images."""
+from collections import Counter
 import json
 import math
 
@@ -310,7 +311,7 @@ def grade(path, name, used, load, *, control=False):
                 "short or interrupted K1 segment")
     health = hil_stress.grade_health(path, count, HEALTH_EVERY, relays=data["relay_ops"])
     require(data["health_samples"] == health["samples"], "K1 health count mismatch")
-    members, relays, last, seconds = set(), 0, 0, 0
+    by_member, relays, last, seconds = Counter(), 0, 0, 0
     baseline = soak.records.load_baseline()
     with (path / "cases.jsonl").open("rb") as stream:
         for _ in range(count):
@@ -324,7 +325,7 @@ def grade(path, name, used, load, *, control=False):
             last = current
             seconds += row["seconds"]
             observed, operations = observation(name, row)
-            members.update(observed)
+            by_member.update(observed)
             relays += operations
         # Case times are rounded to tenths. Health collection is outside the individual trials.
         overhead = data["interval_health_s"]
@@ -338,7 +339,8 @@ def grade(path, name, used, load, *, control=False):
         expected[relay] = dict(before=before, run=run, total=before+run)
     require(hil_stress.encode(data["relay_ops"]) == hil_stress.encode(expected), "K1 relay discrepancy")
     return dict(case=name, completed=count, active_s=active, case_seconds=seconds, control=control,
-                members=sorted(members), relay_ops=expected, health=health)
+                members=sorted(by_member), per_drive=dict(sorted(by_member.items())),
+                relay_ops=expected, health=health)
 
 
 def aggregate(segments):
@@ -353,6 +355,7 @@ def aggregate(segments):
     require(segments[-2]["members"] == sorted(soak.VELOCITY_DRIVES)
             and segments[-1]["members"] == sorted(soak.PT_DRIVES), "K1 station missing")
     return dict(active_s=active, counts={s["case"]: s["completed"] for s in segments},
+                per_case_drive={s["case"]: s["per_drive"] for s in segments},
                 relay_ops=segments[-1]["relay_ops"], physical_credit=False)
 
 

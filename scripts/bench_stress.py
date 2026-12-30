@@ -903,8 +903,10 @@ class Run:
             raise Anomaly("PROFILE_BINDING", config)
         return config, before, view
 
-    def prepare(self):
+    def prepare(self, *, expected_words=None):
         config, before, view = self.checked_profile()
+        if expected_words is not None and tuple(view["original"]) != expected_words:
+            raise Anomaly("PROFILE_CHANGED", {"before_reset": expected_words, "after_reset": view["original"]})
         # This standalone tool has no input for the independent activation witness.
         if records.needs_activation(self.address, view["original"][0]):
             raise Anomaly("PROFILE_READINESS", "drive 4 word 30 needs independent minimum and activation evidence")
@@ -1419,10 +1421,11 @@ class Run:
             raise Anomaly("BOOT_ZERO", "the boot zero belongs to node 1")
         self.select(1)  # The firmware sets its boot zero only for the startup drive.
         self.reset_witness = self.reset_interlock()
+        original = self.reset_profiles[1]["pin"][2]
         self.console.reset_mcu()
         self.console.send("debug " + self.args.debug, 3.0)
         self.after_reset()
-        self.prepare()  # Pin the post-reset profile before the first moveto.
+        self.prepare(expected_words=original)
         ramps = self.simple_ramps()
         zero = self.state()["position"]
         for target in sorted([self.random.randrange(-3000, 3000), self.random.randrange(-3000, 3000)]) + [0]:

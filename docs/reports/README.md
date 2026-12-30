@@ -13,6 +13,10 @@ maps cases to their evidence. Earlier records are in the [archive](../archive/RE
 
 ## December 2026
 
+### 30 December
+
+- [ESS 21 candidate verification](2026-12-30_ess_21.md)
+
 ### 29 December
 
 - [ESS driver 20 · G0 HIL runner rehearsal](2026-12-29_ess_20.md)

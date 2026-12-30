@@ -132,6 +132,18 @@ class CampaignTest(unittest.TestCase):
             result["tapes"][key] = str(path)
         return result
 
+    def test_candidate_maps_bind_new_images_without_inheriting_trials(self):
+        image = rehearsal.artifact(self.image)["sha256"]
+        for framework in rehearsal.FRAMEWORKS:
+            maps = hil.hil_candidate.image_coverage(framework, image)
+            self.assertEqual(maps["expected"]["image"], image)
+            self.assertEqual(maps["cases"]["image"], image)
+            self.assertEqual(maps["companion"], {})
+            self.assertEqual(len(maps["matrix"]["rows"]),
+                             self.inventory["profiles"]["ESS"]["historical_evidence"][framework]["variant_count"])
+            self.assertEqual({row["verdict"] for row in maps["matrix"]["rows"]}, {"NOT_RUN"})
+            self.assertTrue(any(row["historical"] for row in maps["matrix"]["rows"]))
+
     def test_successful_profile_specific_campaigns(self):
         for fixture, cases, framework in (
             ("sim-ess", (*rehearsal.REQUIRED["ESS"], *(f"ESS/stop-check/{a}" for a in (1, 2, 4))), "arduino"),

@@ -30,7 +30,7 @@ def require(condition, detail):
 
 def record(root, image, commit, index, key, relations, prior=None):
     route = runner.ROUTES[key]
-    device = hil_device.Device(image["path"], route.profile)
+    device = hil_device.Device(image["native_owner"], route.profile)
     try:
         if route.owner in runner.RECORD_OWNERS:
             step = runner.nested_plan(route, image, commit, RELAYS if route.owner == "soak" else None, relations, prior)
@@ -131,8 +131,7 @@ def check_route_plans(executable):
         require(step["procedure_plan"]["restoration_plan"]["admissible"] is True, key)
 
 
-def first_contact(root, framework, executable):
-    image = runner.artifact(executable)
+def first_contact(root, framework, image):
     for fixture, branch, names in (("sim-lc57bk", "12A", ("Q1", "Q2", "Q6")),
                                    ("sim-lc57bk", "12B", ("1", "2")),
                                    ("sim-tl57", "12", ("3", "4"))):
@@ -168,7 +167,7 @@ def record_segment(path, capture, framework, image, commit, index, key, relation
     with gzip.open(path, "xb", compresslevel=1) as stream:
         stream.write(runner.hil_stress.encode(dict(case=key, fixture="sim-ess", framework=framework,
                                                   image=image["sha256"])))
-        device = hil_device.StreamDevice(image["path"], stream)
+        device = hil_device.StreamDevice(image["native_owner"], stream)
         try:
             result = runner.run_recorded_case(route, step, device, capture, index, image, commit)
         finally:
@@ -316,6 +315,11 @@ def check_cleanup_failures(root, step):
         require_rejection(runner.hil_stress.check_operations, plain, 0)
         if step["case"] == "K2/extended":
             require(reset, "no simple boot")
+            runner.hil_stress.check_reset(reset)
+            source = reset["profile"]["source_id"]
+            reset["profile"]["source_id"] = reset["reset_profiles"]["1"]["source_id"]
+            require_rejection(runner.hil_stress.check_reset, reset)
+            reset["profile"]["source_id"] = source
             reset["reset_witness"]["4"]["functions"][0] = 7
             require_rejection(runner.hil_stress.check_reset, reset)
             del reset["reset_witness"]["4"]
@@ -386,9 +390,13 @@ def check_cleanup_failures(root, step):
 
 
 def campaign(root, framework, executable, controls=False, k1=False, trials=False, limit_trials=False,
-             comparisons=False, trial=None):
+             comparisons=False, trial=None, firmware=None):
     root.mkdir()
-    image = runner.artifact(executable)
+    owner = runner.artifact(executable)
+    image = runner.artifact(firmware) if firmware else owner.copy()
+    runner.write_new(root / "capture.json", dict(synthetic=True, framework=framework, image=image, native_owner=owner,
+                                                 source=runner.source_inputs()))
+    image["native_owner"] = owner["path"]
     commit = runner.source_inputs()["commit"]
     cases = [*CASES[:11], *runner.hil_soak.CONTROLS] if controls else CASES
     if trials:
@@ -493,13 +501,15 @@ def campaign(root, framework, executable, controls=False, k1=False, trials=False
     if limit_trials:
         limits(root, framework, image, commit, selection)
     elif not (controls or k1 or trials or comparisons or trial):
-        first_contact(root, framework, executable)
+        first_contact(root, framework, image)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("arduino", type=Path)
     parser.add_argument("idf", type=Path)
+    parser.add_argument("--arduino-image", type=Path, help="bind the transcript to a separately built Arduino binary")
+    parser.add_argument("--idf-image", type=Path, help="bind the transcript to a separately built ESP-IDF binary")
     parser.add_argument("--replay-out", type=Path)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--controls", action="store_true", help="run all fourteen one-case wired controls")
@@ -509,6 +519,8 @@ def main():
     mode.add_argument("--k1", action="store_true", help="record and replay fourteen full K1 segments per image")
     mode.add_argument("--trial", metavar="ESS/...", help="record one ESS trial after the initial checks")
     args = parser.parse_args()
+    if bool(args.arduino_image) != bool(args.idf_image) or (args.arduino_image and not args.replay_out):
+        parser.error("supply both firmware images with a retained replay directory")
     if args.trial is not None and args.trial != runner.H9:
         route = runner.ROUTES.get(args.trial)
         if (not route or route.profile != "ESS" or route.owner in ("soak", "stress")
@@ -530,7 +542,7 @@ def main():
             check_route_plans(args.arduino)
         for framework in runner.FRAMEWORKS:
             campaign(root / framework, framework, getattr(args, framework), args.controls, args.k1, args.trials,
-                     args.limits, args.comparisons, args.trial)
+                     args.limits, args.comparisons, args.trial, getattr(args, framework + "_image"))
             if not any((args.replay_out, args.controls, args.k1, args.trials, args.limits, args.comparisons, args.trial)):
                 campaign(root / (framework + "-controls"), framework, getattr(args, framework), True)
                 campaign(root / (framework + "-trials"), framework, getattr(args, framework), trials=True)

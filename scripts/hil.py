@@ -16,6 +16,7 @@ import bench_stress
 from bench_probe import BenchError
 from check_promptset import SOFTWARE, check
 import coverage_matrix
+import hil_candidate
 import hil_rehearsal as rehearsal
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -408,12 +409,21 @@ def main(argv=None):
     mode.add_argument("--prepare", type=Path, metavar="SELECTION", help="freeze an explicit synthetic campaign")
     mode.add_argument("--describe", type=Path, metavar="PLAN", help="verify and display ordered steps, criteria and exclusions")
     mode.add_argument("--rehearse", type=Path, metavar="PLAN", help="execute a frozen campaign on synthetic byte tapes")
-    parser.add_argument("--out", type=Path, help="new plan file for --prepare or new directory for --rehearse")
+    mode.add_argument("--stage-candidate", type=Path, metavar="INPUTS", help="record verified software inputs")
+    mode.add_argument("--check-candidate", type=Path, metavar="RECORD", help="recheck all recorded software inputs")
+    parser.add_argument("--out", type=Path, help="new file for --prepare or new directory for replay or staging")
     args = parser.parse_args(argv)
-    if bool(args.out) != bool(args.prepare or args.rehearse):
-        parser.error("--out is required with --prepare or --rehearse only")
+    if bool(args.out) != bool(args.prepare or args.rehearse or args.stage_candidate):
+        parser.error("--out is required with --prepare, --rehearse or --stage-candidate only")
     try:
         inventory = plan()
+        if args.stage_candidate:
+            hil_candidate.stage(args.stage_candidate, args.out, inventory)
+            return 0
+        if args.check_candidate:
+            hil_candidate.verify(args.check_candidate, inventory)
+            print("Candidate software inputs verified. Physical admission remains closed.")
+            return 0
         if args.describe:
             rehearsal.describe(rehearsal.read_json(args.describe), inventory)
             return 0

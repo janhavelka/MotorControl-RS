@@ -261,8 +261,9 @@ def artifact(path):
 
 def source_inputs():
     """Include checked-out bytes, including unstaged runner repairs."""
-    patterns = ("scripts", "include", "src", "examples", "test", "cmake", "CMakeLists.txt", "platformio.ini",
-                "library.json", "docs/prompts/ess_driver", "docs/reference/ess_rs_operations.json",
+    patterns = ("scripts", "include", "src", "examples", "test", "cmake", "boards", "CMakeLists.txt", "platformio.ini",
+                "library.json", "library.properties", "README.md", "CHANGELOG.md", "LICENSE",
+                "docs/prompts/ess_driver", "docs/reference/ess_rs_operations.json",
                 "docs/prompts/lichuan_lc57bk_rs485", "docs/prompts/lichuan_tl57_rs485",
                 "docs/archive/prompts/ess_driver", "docs/reports/2026-12-20_ess_01",
                 "docs/archive/prompts/ess_wired_bench", "docs/ess_pair_writes.md",
